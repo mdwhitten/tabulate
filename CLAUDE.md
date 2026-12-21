@@ -153,6 +153,7 @@ This repo handles ingress compatibility directly:
 - `src/api/client.ts` detects the `/api/hassio_ingress/<token>/` prefix and prepends it to all API calls
 - `App.tsx` strips the ingress prefix for route matching and re-adds it for `pushState`
 - `AppShell` switches to a bottom tab bar (`BottomTabBar`) when `embedded` mode is detected (ingress)
+- HA loads the add-on panel at its ingress URL, so a panel path such as `/<addon>/scan` never reaches Tabulate's address. `src/lib/haPanel.ts` follows HA's panel route over postMessage (`home-assistant/subscribe-properties` → `home-assistant/properties` with `route: {prefix, path}`) and can ask HA to change its URL (`home-assistant/navigate`); `App.tsx` uses it to open the upload window for `/scan`
 
 ## Environment
 
