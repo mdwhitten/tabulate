@@ -9,6 +9,7 @@ import { Categories } from './pages/Categories'
 import { LearnedItems } from './pages/LearnedItems'
 import { Settings } from './pages/Settings'
 import { UploadModal } from './components/UploadModal'
+import { isScanRoute, replaceHaRoute, subscribeHaPanelRoute } from './lib/haPanel'
 import { DuplicateWarningModal } from './components/DuplicateWarningModal'
 import { useReceipt, useReceiptList } from './hooks/useReceipts'
 import { useCategoryList } from './hooks/useCategories'
@@ -323,6 +324,19 @@ export default function App() {
     window.addEventListener('popstate', onPopState)
     return () => window.removeEventListener('popstate', onPopState)
   }, [page, receiptId, clearBatch])
+
+  // Inside Home Assistant the panel URL (`/<addon>/scan`) never reaches our own
+  // address, so follow HA's route over postMessage instead. Opening the upload
+  // window then resets HA's route to the panel itself, so the next /scan link
+  // (e.g. a Siri shortcut run again) is a route change HA reports.
+  useEffect(() => {
+    if (!INGRESS_PREFIX) return
+    return subscribeHaPanelRoute(haRoute => {
+      if (!isScanRoute(haRoute)) return
+      setUploadOpen(true)
+      replaceHaRoute(haRoute.prefix)
+    })
+  }, [])
 
   // Stamp state onto the initial history entry so popstate fires on first back.
   // A /scan launch link is rewritten to the page it shows, so a refresh or

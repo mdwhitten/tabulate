@@ -229,3 +229,71 @@ test.describe('Embedded / HA Ingress Mode', () => {
     await expect(page.getByText('Whole Foods').first()).toBeVisible()
   })
 })
+
+test.describe('Scan link through the Home Assistant panel', () => {
+  test.skip(({ isEmbedded }) => !isEmbedded, 'embedded project only')
+
+  /**
+   * Host Tabulate in an iframe the way HA's add-on panel does: reply to
+   * `subscribe-properties` with the panel route, record what the app sends.
+   */
+  async function openInHaPanel(page: import('@playwright/test').Page, baseURL: string, path: string) {
+    // Same origin as the app, as in HA (the ingress iframe is served by HA itself).
+    const hostUrl = new URL('/abc_tabulate', baseURL).toString()
+    await page.route(hostUrl, route => route.fulfill({
+      contentType: 'text/html',
+      body: `<!doctype html><html><body style="margin:0">
+        <iframe id="app" src="${baseURL}" style="width:100vw;height:100vh;border:0"></iframe>
+        <script>
+          window.received = [];
+          window.haPath = ${JSON.stringify(path)};
+          const frame = document.getElementById('app');
+          window.sendRoute = p => {
+            window.haPath = p;
+            frame.contentWindow.postMessage(
+              { type: 'home-assistant/properties', narrow: true, route: { prefix: '/abc_tabulate', path: p } }, '*');
+          };
+          window.addEventListener('message', e => {
+            if (e.source !== frame.contentWindow) return;
+            window.received.push(e.data);
+            if (e.data.type === 'home-assistant/subscribe-properties') window.sendRoute(window.haPath);
+            if (e.data.type === 'home-assistant/navigate') window.sendRoute(e.data.path.replace('/abc_tabulate', ''));
+          });
+        </script></body></html>`,
+    }))
+    await page.goto(hostUrl)
+    return page.frameLocator('#app')
+  }
+
+  test('/<addon>/scan opens the upload window and resets the HA route', async ({ page, baseURL }) => {
+    const app = await openInHaPanel(page, baseURL!, '/scan')
+    await expect(app.getByRole('button', { name: 'Take a photo' })).toBeVisible()
+    await expect.poll(() => page.evaluate(() => (window as unknown as { received: { type: string }[] }).received))
+      .toContainEqual({ type: 'home-assistant/navigate', path: '/abc_tabulate', options: { replace: true } })
+  })
+
+  test('the plain panel route leaves the upload window closed', async ({ page, baseURL }) => {
+    const app = await openInHaPanel(page, baseURL!, '')
+    await expect(app.getByText('This Month')).toBeVisible()
+    await expect.poll(() => page.evaluate(() => (window as unknown as { received: { type: string }[] }).received.length))
+      .toBeGreaterThan(0)
+    await expect(app.locator('input[type="file"][capture="environment"]')).toHaveCount(0)
+  })
+
+  test('running the link again while Tabulate is open reopens the upload window', async ({ page, baseURL }) => {
+    const app = await openInHaPanel(page, baseURL!, '')
+    await expect(app.getByText('This Month')).toBeVisible()
+    await expect.poll(() => page.evaluate(() => (window as unknown as { received: unknown[] }).received.length))
+      .toBeGreaterThan(0)
+
+    // HA navigates the already-open panel to /scan (no iframe reload)
+    await page.evaluate(() => (window as unknown as { sendRoute: (p: string) => void }).sendRoute('/scan'))
+    await expect(app.getByRole('button', { name: 'Take a photo' })).toBeVisible()
+
+    await app.getByRole('button', { name: 'Close' }).click()
+    await expect(app.getByRole('button', { name: 'Take a photo' })).toHaveCount(0)
+
+    await page.evaluate(() => (window as unknown as { sendRoute: (p: string) => void }).sendRoute('/scan'))
+    await expect(app.getByRole('button', { name: 'Take a photo' })).toBeVisible()
+  })
+})
