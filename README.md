@@ -63,8 +63,8 @@ Then open **http://localhost**.
 docker compose up backend
 
 # Terminal 2 — frontend (Vite HMR)
-npm install
-npm run dev
+yarn install
+yarn dev
 # Opens http://localhost:5173, proxies /api → http://localhost:8000
 ```
 

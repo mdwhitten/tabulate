@@ -17,6 +17,8 @@ pnpm-debug.log*
 lerna-debug.log*
 
 node_modules
+# yarn is the package manager; yarn.lock is the lockfile
+package-lock.json
 dist
 dist-ssr
 *.local

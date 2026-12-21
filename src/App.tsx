@@ -39,11 +39,26 @@ const INGRESS_PREFIX = (() => {
 
 type RouteState = { page: Page; receiptId: number | null }
 
-/** Strip the ingress prefix (if any) before matching routes. */
-function parseUrl(fullPath: string): RouteState {
+/** Path relative to the app root, with any ingress prefix and trailing slash removed. */
+function relativePath(fullPath: string): string {
   const path = INGRESS_PREFIX
     ? fullPath.replace(INGRESS_PREFIX, '') || '/'
     : fullPath
+  return path.length > 1 ? path.replace(/\/+$/, '') : path
+}
+
+/**
+ * `/scan` is a launch link, not a page: it opens the dashboard with the upload
+ * window already open (e.g. for a phone home-screen shortcut). Browsers only
+ * open the camera from a real tap, so the user still taps "Take photo".
+ */
+function isScanLink(fullPath: string): boolean {
+  return relativePath(fullPath) === '/scan'
+}
+
+/** Strip the ingress prefix (if any) before matching routes. */
+function parseUrl(fullPath: string): RouteState {
+  const path = relativePath(fullPath)
   const reviewMatch = path.match(/^\/receipts\/(\d+)$/)
   if (reviewMatch) return { page: 'review', receiptId: Number(reviewMatch[1]) }
   const map: Record<string, Page> = {
@@ -249,7 +264,7 @@ export default function App() {
   // single upload is just a batch of one. `freshResult` is the current one.
   const [batch, setBatch]             = useState<ProcessingResult[]>([])
   const [batchIndex, setBatchIndex]   = useState(0)
-  const [uploadOpen, setUploadOpen]   = useState(false)
+  const [uploadOpen, setUploadOpen]   = useState(() => isScanLink(window.location.pathname))
   const [dupeWarning, setDupeWarning] = useState<DupeWarning | null>(null)
   const shellRef = useRef<AppShellRef>(null)
 
@@ -309,9 +324,14 @@ export default function App() {
     return () => window.removeEventListener('popstate', onPopState)
   }, [page, receiptId, clearBatch])
 
-  // Stamp state onto the initial history entry so popstate fires on first back
+  // Stamp state onto the initial history entry so popstate fires on first back.
+  // A /scan launch link is rewritten to the page it shows, so a refresh or
+  // closing the upload window doesn't reopen it.
   useEffect(() => {
-    window.history.replaceState({ page, receiptId }, '', window.location.pathname)
+    const path = isScanLink(window.location.pathname)
+      ? pageToPath(page, receiptId)
+      : window.location.pathname
+    window.history.replaceState({ page, receiptId }, '', path)
   }, []) // eslint-disable-line react-hooks/exhaustive-deps
 
   function openReceipt(id: number) { clearBatch(); navigate('review', id) }

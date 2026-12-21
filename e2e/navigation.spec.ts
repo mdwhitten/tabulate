@@ -91,3 +91,25 @@ test.describe('Navigation & Dashboard', () => {
     await expect(page).toHaveURL(/\/receipts$/)
   })
 })
+
+test.describe('Scan launch link', () => {
+  test('/scan opens the dashboard with the upload window open', async ({ page }) => {
+    await page.goto('./scan')
+    await expect(page.locator('input[type="file"][capture="environment"]')).toBeAttached()
+    await expect(page.getByRole('button', { name: 'Take a photo' })).toBeVisible()
+    // The launch link is replaced by the page it shows
+    await expect(page).toHaveURL(/\/$/)
+    await expect(page.getByText('This Month')).toBeVisible()
+  })
+
+  test('/scan/ with a trailing slash also opens the upload window', async ({ page }) => {
+    await page.goto('./scan/')
+    await expect(page.getByRole('button', { name: 'Take a photo' })).toBeVisible()
+  })
+
+  test('the upload window stays closed on a normal page load', async ({ page }) => {
+    await page.goto('./')
+    await expect(page.getByText('This Month')).toBeVisible()
+    await expect(page.locator('input[type="file"][capture="environment"]')).toHaveCount(0)
+  })
+})

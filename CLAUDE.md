@@ -45,8 +45,8 @@ docker compose up --build
 docker compose up backend
 
 # Terminal 2 — frontend (Vite HMR at http://localhost:5173)
-npm install
-npm run dev
+yarn install
+yarn dev
 ```
 
 ## Routing
@@ -121,6 +121,7 @@ Do not push if any tests fail or TypeScript has errors. Fix the issue first.
 - TypeScript: `./node_modules/.bin/tsc -b && ./node_modules/.bin/vite build` (don't use `npm run build` in Docker — tsc not in PATH)
 - Docker build uses `node:20-alpine` (node:22 had OOM issues with npm)
 - Docker build uses **yarn** instead of npm — npm fails silently under QEMU emulation / Alpine
+- **yarn is the only package manager**: `yarn.lock` is the lockfile and `package-lock.json` is gitignored. Install with `yarn install`, not `npm install` (npm rewrites `yarn.lock`)
 - `.dockerignore` excludes `node_modules`, `dist`, `.git`, `.env`
 
 ## Backend Notes
