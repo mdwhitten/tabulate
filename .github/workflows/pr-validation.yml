@@ -43,14 +43,3 @@ jobs:
             exit 1
           fi
           echo "package.json version ($PKG_VERSION) matches PR title"
-
-      - name: Check package-lock.json version matches
-        run: |
-          SEMVER="${{ steps.version.outputs.semver }}"
-          LOCK_VERSION=$(node -p "require('./package-lock.json').version")
-          LOCK_ROOT_VERSION=$(node -p "require('./package-lock.json').packages[''].version")
-          if [ "$LOCK_VERSION" != "$SEMVER" ] || [ "$LOCK_ROOT_VERSION" != "$SEMVER" ]; then
-            echo "::error::package-lock.json version is $LOCK_VERSION (root package $LOCK_ROOT_VERSION) but PR title expects $SEMVER. Bump with: npm version $SEMVER --no-git-tag-version"
-            exit 1
-          fi
-          echo "package-lock.json version ($LOCK_VERSION) matches PR title"

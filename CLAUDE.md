@@ -45,8 +45,8 @@ docker compose up --build
 docker compose up backend
 
 # Terminal 2 — frontend (Vite HMR at http://localhost:5173)
-npm install
-npm run dev
+yarn install
+yarn dev
 ```
 
 ## Routing
@@ -121,6 +121,7 @@ Do not push if any tests fail or TypeScript has errors. Fix the issue first.
 - TypeScript: `./node_modules/.bin/tsc -b && ./node_modules/.bin/vite build` (don't use `npm run build` in Docker — tsc not in PATH)
 - Docker build uses `node:20-alpine` (node:22 had OOM issues with npm)
 - Docker build uses **yarn** instead of npm — npm fails silently under QEMU emulation / Alpine
+- **yarn is the only package manager**: `yarn.lock` is the lockfile and `package-lock.json` is gitignored. Install with `yarn install`, not `npm install` (npm rewrites `yarn.lock`)
 - `.dockerignore` excludes `node_modules`, `dist`, `.git`, `.env`
 
 ## Backend Notes
@@ -138,11 +139,11 @@ Do not push if any tests fail or TypeScript has errors. Fix the issue first.
 
 When asked to prepare a release (e.g. "release v1.3.0"), make all of the following changes:
 
-1. **Bump the version** — run `npm version X.Y.Z --no-git-tag-version` (no `v` prefix). It updates `package.json` and both version fields in `package-lock.json` and leaves `yarn.lock` alone. Don't edit `package.json` by hand or run `npm install` for this: npm also rewrites `yarn.lock`
+1. **Bump `package.json`** — update the `version` field to the new semver (without the `v` prefix)
 2. **Update `CHANGELOG.md`** — add a new `## [X.Y.Z] - YYYY-MM-DD` section at the top (below the header) with the changes for this release, following the Keep a Changelog format (Added / Changed / Fixed / Removed subsections as applicable)
 3. **Commit** with the message `vX.Y.Z` and **open a PR** targeting `main` with the title `vX.Y.Z`
 
-CI will validate the PR title is valid semver, CHANGELOG.md has a matching entry, and the package.json and package-lock.json versions match. On merge, the `release.yml` workflow automatically creates a GitHub release + tag from the changelog, and `docker.yml` builds and pushes the Docker images.
+CI will validate the PR title is valid semver, CHANGELOG.md has a matching entry, and package.json version matches. On merge, the `release.yml` workflow automatically creates a GitHub release + tag from the changelog, and `docker.yml` builds and pushes the Docker images.
 
 ## Home Assistant Add-on
 
