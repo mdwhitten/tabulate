@@ -5,7 +5,7 @@ All notable changes to Tabulate will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
-## [Unreleased]
+## [2.5.0] - 2026-12-21
 
 ### Added
 - **Scan launch link.** Opening `<tabulate>/scan` (also under Home Assistant ingress, e.g. `/hassio/ingress/<addon>/scan`) shows the dashboard with the upload window already open — handy as a phone home-screen shortcut. Browsers only open the camera from a tap, so tap "Take a photo" once it loads.
