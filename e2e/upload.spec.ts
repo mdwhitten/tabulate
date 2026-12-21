@@ -118,22 +118,28 @@ async function mockServer(page: Page, { autoFinish = true, firstId = 1001 } = {}
   return server
 }
 
+const fileSpec = (name: string) => name.endsWith('.pdf')
+  ? { name, mimeType: 'application/pdf', buffer: Buffer.from('%PDF-1.4') }
+  : { name, mimeType: 'image/png', buffer: PNG }
+
+/** Open the upload window and add files. Each image opens its crop step straight away. */
 async function pickFiles(page: Page, names: string[]) {
   await page.goto('/')
   // "Scan Receipt" matches both the sidebar button and the topbar action.
   await page.getByRole('button', { name: 'Scan Receipt' }).first().click()
-  await page.locator('input[type="file"][multiple]').setInputFiles(
-    names.map(name => name.endsWith('.pdf')
-      ? { name, mimeType: 'application/pdf', buffer: Buffer.from('%PDF-1.4') }
-      : { name, mimeType: 'image/png', buffer: PNG }),
-  )
-  await page.getByRole('button', { name: new RegExp(`Process ${names.length} receipt`) }).click()
+  await page.locator('input[type="file"][multiple]').setInputFiles(names.map(fileSpec))
 }
 
-/** Open the modal, queue one image and skip the crop step to start uploading. */
+/** Done adding receipts: follow their processing. */
+async function processAll(page: Page, count: number) {
+  await page.getByRole('button', { name: new RegExp(`Process ${count} receipt`) }).click()
+}
+
+/** Open the modal, add one image, skip the crop step and start processing. */
 async function startSingleUpload(page: Page) {
   await pickFiles(page, ['only.png'])
   await page.getByRole('button', { name: /Skip — Use Full Image/ }).click()
+  await processAll(page, 1)
 }
 
 const approve = (page: Page) => page.getByRole('button', { name: 'Approve', exact: true }).first()
@@ -152,6 +158,7 @@ test.describe('Upload flow', () => {
     await expect(page.getByText('Crop Receipt')).toBeVisible()
     await page.getByRole('button', { name: /Apply Crop/ }).click()   // receipt 1
     await page.getByRole('button', { name: /Apply Crop/ }).click()   // receipt 2
+    await processAll(page, 2)
 
     // Review opens on the first with an "n of m" indicator.
     await expect(page.getByText(/1 of 2/)).toBeVisible()
@@ -182,6 +189,7 @@ test.describe('Upload flow', () => {
 
     await page.getByRole('button', { name: /Apply Crop/ }).click()
     await expect.poll(() => server.enqueued.length).toBe(3)
+    await processAll(page, 3)
 
     // All three are listed with their own state.
     const rows = page.getByTestId('upload-row')
@@ -295,7 +303,7 @@ test.describe('Upload flow', () => {
     server.fail(1001, 'Could not read receipt')
 
     await page.getByRole('button', { name: 'Discard' }).click()
-    await expect(page.getByRole('button', { name: /Process 1 receipt/ })).toBeVisible()
+    await expect(page.getByText('Drop your receipts here')).toBeVisible()
     expect(server.deleted).toEqual([1001])
   })
 
@@ -304,6 +312,7 @@ test.describe('Upload flow', () => {
     await pickFiles(page, ['a.png', 'b.png'])
     await page.getByRole('button', { name: /Apply Crop/ }).click()
     await page.getByRole('button', { name: /Apply Crop/ }).click()
+    await processAll(page, 2)
     await expect(page.getByTestId('upload-row')).toHaveCount(2)
 
     server.finish(1001)
@@ -335,7 +344,7 @@ test.describe('Upload flow', () => {
     expect(server.enqueued).toEqual([1001])
   })
 
-  test('cancelling the crop walkthrough keeps what was already uploaded', async ({ page }) => {
+  test('cancelling the crop step keeps what was already uploaded', async ({ page }) => {
     const server = await mockServer(page, { autoFinish: false })
     await pickFiles(page, ['a.png', 'b.png', 'c.png'])
     await page.getByRole('button', { name: /Apply Crop/ }).click()
@@ -343,10 +352,52 @@ test.describe('Upload flow', () => {
 
     await page.getByRole('button').filter({ has: page.locator('svg.lucide-x') }).click()
 
-    // The one that was sent carries on; the rest are reported, not silently lost.
+    // The one that was sent stays; the photos not cropped yet are dropped.
+    await expect(page.getByTestId('queued-receipt')).toHaveCount(1)
+    expect(server.enqueued).toEqual([1001])
+    await processAll(page, 1)
     await expect(page.getByTestId('processing-steps')).toBeVisible()
-    await expect(page.getByText('2 photos were not uploaded because cropping was cancelled.')).toBeVisible()
     server.finish(1001)
     await expect(approve(page)).toBeVisible()
+  })
+
+  test('each photo is cropped as soon as it is taken, then the next can be scanned', async ({ page }) => {
+    const server = await mockServer(page, { autoFinish: false })
+    await page.goto('/')
+    await page.getByRole('button', { name: 'Scan Receipt' }).first().click()
+    const camera = page.locator('input[type="file"][capture="environment"]')
+
+    // First photo: crop opens right away and the receipt is sent on confirm.
+    await camera.setInputFiles(fileSpec('first.png'))
+    await expect(page.getByText('Crop Receipt')).toBeVisible()
+    await page.getByRole('button', { name: /Apply Crop/ }).click()
+    await expect.poll(() => server.enqueued).toEqual([1001])
+
+    // Back in the list, ready for the next photo.
+    await expect(page.getByTestId('queued-receipt')).toHaveCount(1)
+    await camera.setInputFiles(fileSpec('second.png'))
+    await expect(page.getByText('Crop Receipt')).toBeVisible()
+    await page.getByRole('button', { name: /Apply Crop/ }).click()
+    await expect.poll(() => server.enqueued).toEqual([1001, 1002])
+    await expect(page.getByTestId('queued-receipt')).toHaveCount(2)
+
+    await processAll(page, 2)
+    server.finish(1001)
+    server.finish(1002)
+    await expect(page.getByText(/1 of 2/)).toBeVisible()
+  })
+
+  test('removing a sent receipt from the list deletes it on the server', async ({ page }) => {
+    const server = await mockServer(page, { autoFinish: false })
+    await pickFiles(page, ['a.png', 'b.png'])
+    await page.getByRole('button', { name: /Apply Crop/ }).click()
+    await page.getByRole('button', { name: /Apply Crop/ }).click()
+    await expect(page.getByTestId('queued-receipt')).toHaveCount(2)
+
+    await page.getByTestId('queued-receipt').first().hover()
+    await page.getByTestId('queued-receipt').first().getByRole('button', { name: 'Remove' }).click()
+    await expect(page.getByTestId('queued-receipt')).toHaveCount(1)
+    expect(server.deleted).toEqual([1001])
+    await expect(page.getByRole('button', { name: /Process 1 receipt/ })).toBeVisible()
   })
 })

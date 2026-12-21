@@ -158,7 +158,7 @@ interface UploadModalProps {
   onBatchSuccess: (results: ProcessingResult[]) => void
 }
 
-type Stage = 'pick' | 'crop' | 'status'
+type Stage = 'pick' | 'status'
 
 export function UploadModal({ onClose, onBatchSuccess }: UploadModalProps) {
   const [dragOver, setDragOver] = useState(false)
@@ -167,8 +167,8 @@ export function UploadModal({ onClose, onBatchSuccess }: UploadModalProps) {
   const [error, setError]       = useState<string | null>(null)
   // Receipts handed to the server so far (see uploadQueue.ts).
   const [items, dispatch] = useReducer(uploadQueueReducer, [])
-  // Photos left behind when the crop walkthrough was cancelled part-way.
-  const [skipped, setSkipped] = useState(0)
+  // Images just added that still need their crop step, in order (queue ids).
+  const [cropPending, setCropPending] = useState<number[]>([])
 
   const fileInputRef   = useRef<HTMLInputElement>(null)
   const cameraInputRef = useRef<HTMLInputElement>(null)
@@ -181,21 +181,6 @@ export function UploadModal({ onClose, onBatchSuccess }: UploadModalProps) {
   useEffect(() => { queueRef.current = queue }, [queue])
   useEffect(() => () => { queueRef.current.forEach(it => URL.revokeObjectURL(it.url)) }, [])
 
-  const addFiles = useCallback((files: File[]) => {
-    const accepted = files.filter(isAcceptedFile)
-    if (accepted.length === 0) return
-    setError(null)
-    setQueue(prev => [
-      ...prev,
-      ...accepted.map(file => ({
-        id: idRef.current++,
-        file,
-        url: URL.createObjectURL(file),
-        isPdf: file.type === 'application/pdf',
-      })),
-    ])
-  }, [])
-
   const removeItem = useCallback((id: number) => {
     setQueue(prev => {
       const it = prev.find(q => q.id === id)
@@ -204,25 +189,13 @@ export function UploadModal({ onClose, onBatchSuccess }: UploadModalProps) {
     })
   }, [])
 
-  const onDrop = useCallback((e: React.DragEvent) => {
-    e.preventDefault()
-    setDragOver(false)
-    addFiles(Array.from(e.dataTransfer.files))
-  }, [addFiles])
-
-  const onInputChange = useCallback((e: React.ChangeEvent<HTMLInputElement>) => {
-    addFiles(Array.from(e.target.files ?? []))
-    e.target.value = ''   // reset so the same file can be re-selected
-  }, [addFiles])
-
   // ── Upload as you go ────────────────────────────────────────────────────────
-  // Each image is reviewed in the crop modal (auto-detected corners pre-filled)
-  // and sent to the server the moment its crop is confirmed — while the user
-  // carries on with the next one. PDFs go straight away. The server processes
-  // them in the background, so from "accepted" on nothing depends on this page.
+  // Each image goes to the crop modal (auto-detected corners pre-filled) the
+  // moment it is added, and is sent to the server as soon as its crop is
+  // confirmed — so the user can scan, crop, scan the next one, and so on. PDFs
+  // go straight away. The server processes them in the background, so from
+  // "accepted" on nothing depends on this page.
 
-  const [cropIndex, setCropIndex] = useState(0)
-  const [imageIdx, setImageIdx]   = useState<number[]>([])   // queue positions that need a crop step
   // What was sent for each file, kept so a failed upload can be retried.
   const payloadsRef = useRef(new Map<number, { payload: File | Blob; original: File | null }>())
 
@@ -242,35 +215,58 @@ export function UploadModal({ onClose, onBatchSuccess }: UploadModalProps) {
     )
   }, [qc])
 
-  const handleProcess = useCallback(() => {
-    if (queue.length === 0) return
+  const addFiles = useCallback((files: File[]) => {
+    const accepted = files.filter(isAcceptedFile)
+    if (accepted.length === 0) return
     setError(null)
-    setSkipped(0)
-    dispatch({ type: 'reset' })
-    payloadsRef.current.clear()
-    handedOffRef.current = false
-    // PDFs need no crop: send them now. Images go through the crop walkthrough.
-    queue.filter(it => it.isPdf).forEach(it => startUpload(it.id, it.file.name, it.file, null))
-    const images = queue.map((it, i) => (it.isPdf ? -1 : i)).filter(i => i >= 0)
-    setImageIdx(images)
-    setCropIndex(0)
-    setStage(images.length === 0 ? 'status' : 'crop')
+    setStage('pick')
+    const added: QueuedItem[] = accepted.map(file => ({
+      id: idRef.current++,
+      file,
+      url: URL.createObjectURL(file),
+      isPdf: file.type === 'application/pdf',
+    }))
+    setQueue(prev => [...prev, ...added])
+    // PDFs need no crop: send them now. Images open the crop step right away.
+    added.filter(it => it.isPdf).forEach(it => startUpload(it.id, it.file.name, it.file, null))
+    setCropPending(prev => [...prev, ...added.filter(it => !it.isPdf).map(it => it.id)])
+  }, [startUpload])
+
+  const onDrop = useCallback((e: React.DragEvent) => {
+    e.preventDefault()
+    setDragOver(false)
+    addFiles(Array.from(e.dataTransfer.files))
+  }, [addFiles])
+
+  const onInputChange = useCallback((e: React.ChangeEvent<HTMLInputElement>) => {
+    addFiles(Array.from(e.target.files ?? []))
+    e.target.value = ''   // reset so the same file can be re-selected
+  }, [addFiles])
+
+  /** Crop confirmed (or skipped): send it, then on to the next image, if any. */
+  const recordCrop = useCallback((id: number, payload: File | Blob, original: File | null) => {
+    const item = queue.find(it => it.id === id)
+    if (item) startUpload(item.id, item.file.name, payload, original)
+    setCropPending(prev => prev.filter(k => k !== id))
   }, [queue, startUpload])
 
-  const recordCrop = useCallback((payload: File | Blob, original: File | null) => {
-    const item = queue[imageIdx[cropIndex]]
-    startUpload(item.id, item.file.name, payload, original)
-    if (cropIndex + 1 >= imageIdx.length) setStage('status')
-    else setCropIndex(cropIndex + 1)
-  }, [queue, cropIndex, imageIdx, startUpload])
-
-  /** Cancel during the crop walkthrough: keep what was already sent. */
+  /** Cancel in the crop step: drop the images not cropped yet, keep the rest. */
   const cancelCrop = useCallback(() => {
-    setCropIndex(0)
-    if (items.length === 0) { setStage('pick'); return }
-    setSkipped(imageIdx.length - cropIndex)
+    const dropped = new Set(cropPending)
+    setQueue(prev => {
+      prev.filter(it => dropped.has(it.id)).forEach(it => URL.revokeObjectURL(it.url))
+      return prev.filter(it => !dropped.has(it.id))
+    })
+    setCropPending([])
+  }, [cropPending])
+
+  /** Everything is in: show progress, then hand off to review when all are read. */
+  const handleProcess = useCallback(() => {
+    if (items.length === 0) return
+    setError(null)
+    handedOffRef.current = false
     setStage('status')
-  }, [items.length, imageIdx.length, cropIndex])
+  }, [items.length])
 
   // ── Follow the server's progress ────────────────────────────────────────────
 
@@ -333,24 +329,24 @@ export function UploadModal({ onClose, onBatchSuccess }: UploadModalProps) {
       qc.invalidateQueries({ queryKey: receiptKeys.list() })
     }
     dispatch({ type: 'remove', key: item.key })
-  }, [qc])
+    removeItem(item.key)
+  }, [qc, removeItem])
 
   const close = useCallback(() => {
     qc.invalidateQueries({ queryKey: receiptKeys.list() })
     onClose()
   }, [qc, onClose])
 
-  // ── Crop stage: step through each image (pre-filled corners) ────────────────
+  // ── Crop step: each image as soon as it is added (pre-filled corners) ───────
 
-  if (stage === 'crop') {
-    const item = queue[imageIdx[cropIndex]]
-    if (!item) return null
+  const cropItem = cropPending.length > 0 ? queue.find(it => it.id === cropPending[0]) : undefined
+  if (cropItem) {
     return (
       <CropModal
-        key={item.id}
-        file={item.file}
-        onConfirmImage={blob => recordCrop(blob, item.file)}
-        onSkip={() => recordCrop(item.file, null)}
+        key={cropItem.id}
+        file={cropItem.file}
+        onConfirmImage={blob => recordCrop(cropItem.id, blob, cropItem.file)}
+        onSkip={() => recordCrop(cropItem.id, cropItem.file, null)}
         onCancel={cancelCrop}
       />
     )
@@ -442,12 +438,6 @@ export function UploadModal({ onClose, onBatchSuccess }: UploadModalProps) {
                 </>
               )}
 
-              {skipped > 0 && (
-                <p className="mt-3 text-xs text-amber-600">
-                  {skipped} photo{skipped > 1 ? 's were' : ' was'} not uploaded because cropping was cancelled.
-                </p>
-              )}
-
               {/* What the user can safely do right now */}
               {uploading ? (
                 <p className="mt-4 text-xs text-gray-400 text-center">
@@ -521,8 +511,10 @@ export function UploadModal({ onClose, onBatchSuccess }: UploadModalProps) {
               )}
             >
               <div className="grid grid-cols-3 gap-2.5">
-                {queue.map(item => (
-                  <div key={item.id} className="relative aspect-square rounded-lg overflow-hidden border border-gray-200 bg-gray-50 group">
+                {queue.map(item => {
+                  const sent = items.find(u => u.key === item.id)
+                  return (
+                  <div key={item.id} className="relative aspect-square rounded-lg overflow-hidden border border-gray-200 bg-gray-50 group" data-testid="queued-receipt">
                     {item.isPdf ? (
                       <div className="w-full h-full flex flex-col items-center justify-center text-gray-400 gap-1">
                         <span className="text-2xl">📄</span>
@@ -531,15 +523,23 @@ export function UploadModal({ onClose, onBatchSuccess }: UploadModalProps) {
                     ) : (
                       <img src={item.url} alt="" className="w-full h-full object-cover" />
                     )}
-                    <button
-                      onClick={() => removeItem(item.id)}
-                      className="absolute top-1 right-1 w-6 h-6 flex items-center justify-center rounded-full bg-black/55 text-white opacity-0 group-hover:opacity-100 transition-opacity"
-                      aria-label="Remove"
-                    >
-                      <Trash2 className="w-3.5 h-3.5" />
-                    </button>
+                    {sent?.phase === 'uploading' ? (
+                      <div className="absolute top-1 right-1 w-6 h-6 flex items-center justify-center rounded-full bg-black/55" title="Uploading…">
+                        <Loader2 className="w-3.5 h-3.5 text-white animate-spin" />
+                      </div>
+                    ) : (
+                      <button
+                        // Already sent: removing it deletes the receipt on the server too.
+                        onClick={() => (sent ? void discard(sent) : removeItem(item.id))}
+                        className="absolute top-1 right-1 w-6 h-6 flex items-center justify-center rounded-full bg-black/55 text-white opacity-0 group-hover:opacity-100 transition-opacity"
+                        aria-label="Remove"
+                      >
+                        <Trash2 className="w-3.5 h-3.5" />
+                      </button>
+                    )}
                   </div>
-                ))}
+                  )
+                })}
               </div>
 
               <div className="flex items-center gap-2 mt-3">
@@ -565,6 +565,11 @@ export function UploadModal({ onClose, onBatchSuccess }: UploadModalProps) {
               >
                 Process {queue.length} receipt{queue.length > 1 ? 's' : ''}
               </button>
+              {items.length > 0 && (
+                <p className="mt-2 text-[11px] text-gray-400 text-center">
+                  Each receipt starts processing as soon as it is added — add the next one or tap Process.
+                </p>
+              )}
             </div>
           )}
 
