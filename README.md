@@ -20,7 +20,7 @@ Self-hosted grocery receipt tracker. Scan receipts with your phone or browser, l
 - **On-device scanning** — automatic paper-edge detection and perspective correction run right in your browser (OpenCV.js + jscanify), so OCR gets a clean, deskewed image — no native app required
 - **Review queue** — process a batch of receipts in parallel, then approve them one after another
 - **OCR + AI parsing** — Tesseract extracts text; Claude Vision enriches store name, date, and line items
-- **Review & verify** — correct categories and prices before saving; total verification check
+- **Review & verify** — correct categories and prices before saving; total verification check. Saved receipts show a breakdown by category
 - **Learned items** — corrections are remembered and applied automatically on future scans
 - **Trends** — stacked bar chart of monthly spending by category compared with the 6-month average; open a category for its items, previous month and lifetime average
 - **Categories** — built-in and custom categories with icons, colors, enable/disable; hide non-grocery categories from totals and trends in Settings

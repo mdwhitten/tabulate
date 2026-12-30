@@ -6,6 +6,7 @@ import { VerifyBar } from '../components/VerifyBar'
 import { LineItemsTable } from '../components/LineItemsTable'
 import type { LocalItem } from '../components/LineItemsTable'
 import { nextTempId } from '../components/LineItemsTable'
+import { ReceiptBreakdown } from '../components/ReceiptBreakdown'
 import { ReceiptPreview } from '../components/ReceiptPreview'
 import { CropModal } from '../components/CropModal'
 import { replaceReceiptImage } from '../api/receipts'
@@ -465,9 +466,11 @@ export function ReviewReceipt({
             </div>
           )}
 
-          {/* Items table */}
+          {/* Items: by category once saved, as an editable table otherwise */}
           <div className="flex-1 overflow-auto">
-            {showAiOnly && visibleItems.length === 0 ? (
+            {isLocked ? (
+              <ReceiptBreakdown key={receipt.id} items={state.items} tax={tax} total={total} categories={categories} />
+            ) : showAiOnly && visibleItems.length === 0 ? (
               <div className="py-12 text-center text-sm text-gray-400">
                 Nothing left to review — all items are categorized.
               </div>

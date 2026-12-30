@@ -71,6 +71,32 @@ test.describe('Review Receipt Page', () => {
     await expect(page.getByRole('button', { name: /Edit/i }).first()).toBeVisible({ timeout: 5000 })
   })
 
+  test('verified receipt shows its items by category, collapsed, until it is edited', async ({ page, isMobile }) => {
+    await mockVerifiedReceipt(page)
+    await page.goto('/receipts/1')
+
+    // Produce: bananas 2.49 + 2 × strawberries 5.99 = 14.47
+    const produce = page.getByRole('button', { name: /Produce/ })
+    await expect(page.getByText('5 items in 4 categories')).toBeVisible()
+    await expect(produce).toContainText('$14.47')
+    await expect(page.getByText('Organic Bananas')).toHaveCount(0)
+
+    await produce.click()
+    await expect(page.getByText('Organic Bananas')).toBeVisible()
+    await expect(page.getByText('Paper Towels')).toHaveCount(0)
+
+    await page.getByRole('button', { name: 'Expand all' }).click()
+    await expect(page.getByText('Paper Towels')).toBeVisible()
+    await page.getByRole('button', { name: 'Collapse all' }).click()
+    await expect(page.getByText('Organic Bananas')).toHaveCount(0)
+
+    // Editing brings back the normal item list
+    if (isMobile) await page.locator('button:visible >> svg.lucide-pencil').first().click()
+    else await page.getByRole('button', { name: /Edit/i }).first().click()
+    await expect(page.getByText('5 items in 4 categories')).toHaveCount(0)
+    await expect(page.getByText('ROTISSERIE CHKN').or(page.getByText('Rotisserie Chicken')).locator('visible=true').first()).toBeVisible()
+  })
+
   test('auto-categorized filter is only offered while editing a verified receipt', async ({ page, isMobile }) => {
     await mockVerifiedReceipt(page)
     await page.goto('/receipts/1')

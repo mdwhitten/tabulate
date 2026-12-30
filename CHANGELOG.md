@@ -9,6 +9,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 - **Hidden categories.** Settings has a new list of categories to leave out of monthly totals, averages and trends, so a one-off non-grocery purchase no longer inflates the month. Items in a hidden category still appear on their receipts, are still categorized automatically and still sync to YNAB. A receipt with some hidden items counts for the share of its total (including tax) that the other items make up; a receipt with only hidden items isn't counted as a trip.
+- **Category breakdown on saved receipts.** An approved receipt now shows its items grouped by category: a bar with each category's share, a row per category with its total that opens to show its items, and the tax and total below. Press Edit for the full item list.
 - **More detail per category in Trends.** Opening a category now also shows the previous month's spend, the 6-month average and the lifetime average above its items. Categories with nothing spent that month can be opened too.
 
 ### Changed
