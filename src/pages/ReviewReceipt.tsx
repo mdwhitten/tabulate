@@ -64,8 +64,10 @@ export function ReviewReceipt({
   const ynabEnabled = ynabStatus?.enabled ?? false
 
   // Quick filter: show only items still auto-categorized by the AI (learned /
-  // manual / just-corrected items are assumed correct and hidden).
-  const [showAiOnly, setShowAiOnly] = useState(false)
+  // manual / just-corrected items are assumed correct and hidden). It is a review
+  // aid, so a saved receipt only offers it while being edited.
+  const [aiOnlyFilter, setAiOnlyFilter] = useState(false)
+  const showAiOnly = aiOnlyFilter && !isLocked
 
   const [state, dispatch] = useReducer(reviewReducer, {
     items:               receipt.items,
@@ -97,6 +99,7 @@ export function ReviewReceipt({
       dispatch({ type: 'RESET', receipt })
       setLocalItems([])
       setIsEditing(false)
+      if (receipt.status === 'verified') setAiOnlyFilter(false)
       setStoreName(receipt.store_name ?? '')
       setReceiptDate(receipt.receipt_date ?? '')
       setCatFailed(false)  // clear banner on receipt change / refetch
@@ -116,7 +119,7 @@ export function ReviewReceipt({
   const visibleLocalItems = showAiOnly ? [] : localItems
   // Once nothing is auto-categorized (all reviewed), drop back to the full list.
   useEffect(() => {
-    if (aiCount === 0 && showAiOnly) setShowAiOnly(false)
+    if (aiCount === 0 && showAiOnly) setAiOnlyFilter(false)
   }, [aiCount, showAiOnly])
 
   // Warn on browser refresh / close when there are unsaved edits
@@ -441,12 +444,12 @@ export function ReviewReceipt({
             </div>
           )}
 
-          {/* Item filter toolbar — only when there's something auto-categorized to review */}
-          {(aiCount > 0 || showAiOnly) && (
+          {/* Item filter toolbar — only while editable, with something auto-categorized to review */}
+          {!isLocked && (aiCount > 0 || showAiOnly) && (
             <div className="flex items-center gap-2 px-3 sm:px-5 py-2 border-b border-gray-100 bg-white">
               <button
                 type="button"
-                onClick={() => setShowAiOnly(v => !v)}
+                onClick={() => setAiOnlyFilter(v => !v)}
                 className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg text-xs font-medium border transition-colors ${
                   showAiOnly
                     ? 'bg-[#03a9f4]/10 text-[#0284c7] border-[#03a9f4]/40'

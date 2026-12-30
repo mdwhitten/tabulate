@@ -13,6 +13,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 - **Trends compares with the average instead of the previous month.** The "Avg" and "vs prev" columns are replaced by a single "vs avg" percentage.
+- The "Auto-categorized only" filter on an approved receipt is now only shown while editing it.
 - Averages in Trends now count months in which nothing was bought in a category as $0. Previously those months were skipped, which overstated the average of occasional purchases.
 
 ### Fixed

@@ -71,6 +71,19 @@ test.describe('Review Receipt Page', () => {
     await expect(page.getByRole('button', { name: /Edit/i }).first()).toBeVisible({ timeout: 5000 })
   })
 
+  test('auto-categorized filter is only offered while editing a verified receipt', async ({ page, isMobile }) => {
+    await mockVerifiedReceipt(page)
+    await page.goto('/receipts/1')
+
+    const filter = page.getByRole('button', { name: /Auto-categorized only/i })
+    await expect(page.getByRole('heading', { name: 'Costco' })).toBeVisible()
+    await expect(filter).toHaveCount(0)
+
+    if (isMobile) await page.locator('button:visible >> svg.lucide-pencil').first().click()
+    else await page.getByRole('button', { name: /Edit/i }).first().click()
+    await expect(filter).toBeVisible()
+  })
+
   test('clicking Edit on verified receipt unlocks store name and date', async ({ page, isMobile }) => {
     test.skip(!!isMobile, 'mobile uses pencil icon, not Edit button — see review-receipt-mobile.spec.ts')
     await mockVerifiedReceipt(page)
