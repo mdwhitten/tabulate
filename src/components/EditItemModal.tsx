@@ -12,10 +12,8 @@ interface EditItemModalProps {
   /** Unsaved local item being edited */
   localItem?: LocalItem | null
   categories: Category[]
-  /** When true, item name/price/delete are disabled */
+  /** When true, nothing can be edited */
   locked?: boolean
-  /** When true (and locked), category remains editable */
-  allowCategoryEdit?: boolean
   onNameChange?: (id: number, name: string) => void
   onCategoryChange?: (id: number, category: string) => void
   onPriceChange?: (id: number, unitPrice: number) => void
@@ -30,7 +28,6 @@ export function EditItemModal({
   localItem,
   categories,
   locked = false,
-  allowCategoryEdit,
   onNameChange,
   onCategoryChange,
   onPriceChange,
@@ -44,8 +41,9 @@ export function EditItemModal({
     ? localItem!.name
     : (item!.clean_name || item!.raw_name)
   const initialCategory = isLocal ? localItem!.category : item!.category
-  const initialPrice = isLocal ? localItem!.price : item!.price
   const quantity = isLocal ? 1 : item!.quantity
+  // Edited as the line total, like in the desktop table
+  const initialPrice = isLocal ? localItem!.price : item!.price * quantity
 
   const [name, setName] = useState(initialName)
   const [category, setCategory] = useState(initialCategory)
@@ -68,7 +66,8 @@ export function EditItemModal({
 
   function handleDone() {
     const priceVal = parseFloat(priceStr)
-    const finalPrice = isNaN(priceVal) ? Math.abs(initialPrice) : priceVal
+    const unchanged = isNaN(priceVal) || priceVal.toFixed(2) === Math.abs(initialPrice).toFixed(2)
+    const finalPrice = unchanged ? Math.abs(initialPrice) : priceVal
     const signedPrice = isNegative ? -finalPrice : finalPrice
 
     if (isLocal) {
@@ -173,7 +172,7 @@ export function EditItemModal({
               value={category}
               categories={categories}
               onChange={setCategory}
-              disabled={locked && !allowCategoryEdit}
+              disabled={locked}
               size="lg"
             />
           </div>
@@ -181,7 +180,7 @@ export function EditItemModal({
           {/* Price */}
           <div>
             <label className="block text-xs font-medium text-gray-500 uppercase tracking-wider mb-1.5">
-              Price
+              {quantity !== 1 ? 'Total price' : 'Price'}
             </label>
             <div className="flex items-center gap-3">
               <div className="inline-flex items-center border border-gray-200 rounded-xl overflow-hidden focus-within:ring-2 focus-within:ring-blue-300 focus-within:border-transparent transition-shadow">
@@ -194,6 +193,7 @@ export function EditItemModal({
                 <input
                   type="text"
                   inputMode="decimal"
+                  aria-label="Item price"
                   value={priceStr}
                   onFocus={e => e.target.select()}
                   onChange={e => setPriceStr(e.target.value)}
@@ -211,7 +211,7 @@ export function EditItemModal({
               </div>
               {quantity > 1 && (
                 <span className="text-sm text-gray-500 font-mono">
-                  x{quantity} = {fmt(parseFloat(priceStr || '0') * quantity)}
+                  ×{quantity} @ {fmt((parseFloat(priceStr) || 0) / quantity)}
                 </span>
               )}
             </div>
@@ -224,7 +224,7 @@ export function EditItemModal({
             onClick={handleDone}
             className="w-full py-3.5 bg-[#03a9f4] text-white text-base font-semibold rounded-xl hover:bg-[#0290d1] active:bg-[#0277a8] transition-colors"
           >
-            {locked && !allowCategoryEdit ? 'Close' : 'Done'}
+            {locked ? 'Close' : 'Done'}
           </button>
           {!locked && (
             <button

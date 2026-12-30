@@ -136,6 +136,7 @@ function ReviewLoader({ receiptId, freshResult, onSaved, onClose, onRescan, onDu
         status: 'pending' as const,
         total: freshResult.total,
         tax: freshResult.tax,
+        discounts: freshResult.discounts,
         total_verified: freshResult.total_verified,
         verification_message: freshResult.verification_message,
         ocr_raw: freshResult.ocr_raw,

@@ -9,6 +9,7 @@ import {
 } from '../api/receipts'
 import type { RecategorizeResult } from '../api/receipts'
 import type { SaveReceiptBody } from '../types'
+import { trendKeys } from './useTrends'
 
 export const receiptKeys = {
   all:    () => ['receipts']          as const,
@@ -56,6 +57,7 @@ export function useSaveReceipt(id: number) {
   return useMutation({
     mutationFn: (body: SaveReceiptBody) => saveReceipt(id, body),
     onSuccess: () => {
+      qc.invalidateQueries({ queryKey: trendKeys.all() })
       qc.invalidateQueries({ queryKey: receiptKeys.detail(id) })
       qc.invalidateQueries({ queryKey: receiptKeys.list() })
     },
@@ -67,6 +69,7 @@ export function useDeleteReceipt() {
   return useMutation({
     mutationFn: (id: number) => deleteReceipt(id),
     onSuccess: () => {
+      qc.invalidateQueries({ queryKey: trendKeys.all() })
       qc.invalidateQueries({ queryKey: receiptKeys.list() })
     },
   })

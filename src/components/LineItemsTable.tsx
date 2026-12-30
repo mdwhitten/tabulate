@@ -22,7 +22,6 @@ interface LineItemsTableProps {
   localItems: LocalItem[]
   categories: Category[]
   locked: boolean
-  allowCategoryEdit?: boolean
   onCategoryChange:  (itemId: number, category: string) => void
   onPriceChange:     (itemId: number, newUnitPrice: number) => void
   onNameChange:      (itemId: number, newName: string) => void
@@ -49,14 +48,13 @@ interface ItemRowProps {
   item: LineItem
   categories: Category[]
   locked: boolean
-  allowCategoryEdit?: boolean
   onCategoryChange: (itemId: number, category: string) => void
   onPriceChange:    (itemId: number, newUnitPrice: number) => void
   onNameChange:     (itemId: number, newName: string) => void
   onDeleteItem:     (itemId: number) => void
 }
 
-function ItemRow({ item, categories, locked, allowCategoryEdit, onCategoryChange, onPriceChange, onNameChange, onDeleteItem }: ItemRowProps) {
+function ItemRow({ item, categories, locked, onCategoryChange, onPriceChange, onNameChange, onDeleteItem }: ItemRowProps) {
   const { touchHandlers, rowStyle, isPastThreshold, offset } = useSwipeToDelete({
     onDelete: () => onDeleteItem(item.id),
     disabled: locked,
@@ -136,7 +134,7 @@ function ItemRow({ item, categories, locked, allowCategoryEdit, onCategoryChange
             value={item.category}
             categories={categories}
             onChange={cat => onCategoryChange(item.id, cat)}
-            disabled={locked && !allowCategoryEdit}
+            disabled={locked}
           />
         </div>
       </td>
@@ -444,7 +442,6 @@ export function LineItemsTable({
   localItems,
   categories,
   locked,
-  allowCategoryEdit,
   onCategoryChange,
   onPriceChange,
   onNameChange,
@@ -561,7 +558,6 @@ export function LineItemsTable({
                 item={item}
                 categories={categories}
                 locked={locked}
-                allowCategoryEdit={allowCategoryEdit}
                 onCategoryChange={onCategoryChange}
                 onPriceChange={onPriceChange}
                 onNameChange={onNameChange}
@@ -653,7 +649,6 @@ export function LineItemsTable({
           item={editingItem}
           categories={categories}
           locked={locked}
-          allowCategoryEdit={allowCategoryEdit}
           onNameChange={onNameChange}
           onCategoryChange={onCategoryChange}
           onPriceChange={(id, unitPrice) => onPriceChange(id, unitPrice)}

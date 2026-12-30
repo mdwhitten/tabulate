@@ -197,6 +197,48 @@ test.describe('Review Receipt Page', () => {
     expect(captured.body!.approve).toBe(false)
   })
 
+  test('item and receipt totals can be corrected on a verified receipt', async ({ page, isMobile }) => {
+    const captured = await mockVerifiedReceipt(page)
+    await page.goto('/receipts/1')
+    await expect(page.getByRole('heading', { name: 'Costco' })).toBeVisible()
+    const total = page.getByLabel('Receipt total:')
+    await expect(total).toHaveCount(0)
+
+    // Strawberries: 2 × 5.99 = 11.98 → 12.50. The items then add up to 45.96, plus 8.12 tax
+    if (isMobile) {
+      await page.locator('button:visible >> svg.lucide-pencil').first().click()
+      await page.getByText('Organic Strawberries').locator('visible=true').click()
+      await expect(page.getByLabel('Item price')).toHaveValue('11.98')
+      await page.getByLabel('Item price').fill('12.50')
+      await page.getByRole('button', { name: 'Done' }).click()
+    } else {
+      await page.getByRole('button', { name: /Edit/i }).first().click()
+      await page.getByRole('row', { name: /ORG STRAWBERRIES/ }).locator('input[inputmode="decimal"]').fill('12.50')
+    }
+    await expect(page.getByText('Total Mismatch')).toBeVisible()
+
+    await total.fill('54.08')
+    await expect(page.getByText('Total Balanced')).toBeVisible()
+
+    const saveResponse = page.waitForResponse(resp => /\/api\/receipts\/\d+\/save/.test(resp.url()))
+    await page.getByRole('button', { name: /^Save$/i }).locator('visible=true').first().click()
+    await saveResponse
+    expect(captured.body!.price_corrections).toEqual({ 105: 6.25 })
+    expect(captured.body!.manual_total).toBe(54.08)
+    expect(captured.body!.approve).toBe(false)
+  })
+
+  test('focusing a price without changing it is not an edit', async ({ page, isMobile }) => {
+    test.skip(!!isMobile, 'inline prices are desktop only')
+    await mockVerifiedReceipt(page)
+    await page.goto('/receipts/1')
+    await page.getByRole('button', { name: /Edit/i }).first().click()
+    const price = page.getByRole('row', { name: /ORG STRAWBERRIES/ }).locator('input[inputmode="decimal"]')
+    await price.focus()
+    await price.blur()
+    await expect(page.getByRole('button', { name: /^Save$/i }).first()).toBeDisabled()
+  })
+
   test('save draft (Save button) sends correct API call', async ({ page }) => {
     let savedBody: Record<string, unknown> | null = null
     await page.route(/\/api\/receipts\/3\/save/, route => {

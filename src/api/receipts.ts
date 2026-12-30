@@ -113,7 +113,7 @@ export function resultFromReceipt(receipt: Receipt): ProcessingResult {
     ocr_raw: receipt.ocr_raw,
     subtotal: null,
     tax: receipt.tax,
-    discounts: 0,
+    discounts: receipt.discounts ?? 0,
     total: receipt.total,
     total_verified: receipt.total_verified,
     verification_message: receipt.verification_message ?? '',

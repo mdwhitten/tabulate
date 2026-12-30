@@ -45,7 +45,7 @@ export function PriceInput({ lineTotal, locked, negative, onChange }: PriceInput
           } else {
             setValue(n.toFixed(2))
             // pass back with correct sign
-            onChange(negative ? -n : n)
+            if (n.toFixed(2) !== absTotal.toFixed(2)) onChange(negative ? -n : n)
           }
         }}
         onChange={e => {

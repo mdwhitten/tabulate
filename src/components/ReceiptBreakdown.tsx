@@ -7,12 +7,13 @@ import type { Category, LineItem } from '../types'
 interface ReceiptBreakdownProps {
   items: LineItem[]
   tax: number
+  discounts: number
   total: number | null
   categories: Category[]
 }
 
 /** Read-only view of a saved receipt: its items by category, collapsed to the category totals. */
-export function ReceiptBreakdown({ items, tax, total, categories }: ReceiptBreakdownProps) {
+export function ReceiptBreakdown({ items, tax, discounts, total, categories }: ReceiptBreakdownProps) {
   const groups = useMemo(() => groupByCategory(items), [items])
   const [open, setOpen] = useState<ReadonlySet<string>>(new Set())
 
@@ -22,6 +23,8 @@ export function ReceiptBreakdown({ items, tax, total, categories }: ReceiptBreak
 
   const allOpen  = groups.every(g => open.has(g.category))
   const subtotal = groups.reduce((sum, g) => sum + g.amount, 0)
+  // Savings can also have been entered as an item; don't list them twice
+  const showDiscounts = discounts > 0 && total != null && Math.abs(subtotal + tax - total) > 0.02
 
   function toggle(category: string) {
     setOpen(prev => {
@@ -104,6 +107,11 @@ export function ReceiptBreakdown({ items, tax, total, categories }: ReceiptBreak
         <div className="flex justify-between">
           <dt>Tax</dt><dd className="font-mono tabular-nums">{fmt(tax)}</dd>
         </div>
+        {showDiscounts && (
+          <div className="flex justify-between">
+            <dt>Savings</dt><dd className="font-mono tabular-nums">−{fmt(discounts)}</dd>
+          </div>
+        )}
         <div className="flex justify-between font-semibold text-gray-900">
           <dt>Total</dt><dd className="font-mono tabular-nums">{total == null ? '—' : fmt(total)}</dd>
         </div>

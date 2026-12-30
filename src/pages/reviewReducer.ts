@@ -92,21 +92,14 @@ export function isDirty(
   storeName: string,
   receiptDate: string,
   receipt: Receipt,
-  isVerified: boolean,
 ): boolean {
-  if (isVerified) {
-    return (
-      Object.keys(state.categoryCorrections).length > 0 ||
-      storeName !== (receipt.store_name ?? '') ||
-      receiptDate !== (receipt.receipt_date ?? '')
-    )
-  }
   return (
     Object.keys(state.categoryCorrections).length > 0 ||
     Object.keys(state.priceCorrections).length > 0 ||
     Object.keys(state.nameCorrections).length > 0 ||
     state.deletedItemIds.size > 0 ||
     localItems.length > 0 ||
+    state.manualTotal !== (receipt.total ?? null) ||
     storeName !== (receipt.store_name ?? '') ||
     receiptDate !== (receipt.receipt_date ?? '')
   )

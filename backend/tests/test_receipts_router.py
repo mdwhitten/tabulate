@@ -445,6 +445,54 @@ class TestSaveReceipt:
         assert row["price"] == 7.99
 
     @pytest.mark.asyncio
+    async def test_price_correction_keeps_the_line_total(self, db, app):
+        """3 for $10.00 is a unit price of 3.333…, which must not become 9.99."""
+        rid = await insert_receipt(db)
+        iid = await insert_item(db, rid, price=5.00, quantity=3)
+        discount = await insert_item(db, rid, price=-1.00)
+
+        async with AsyncClient(
+            transport=ASGITransport(app=app), base_url="http://test"
+        ) as client:
+            await client.post(f"/api/receipts/{rid}/save", json={
+                "price_corrections": {str(iid): 10 / 3, str(discount): -2.5}
+            })
+
+        async with db.execute(
+            "SELECT ROUND(price * quantity, 2) AS line FROM line_items WHERE receipt_id = ? ORDER BY id", (rid,)
+        ) as cur:
+            assert [r["line"] for r in await cur.fetchall()] == [10.00, -2.50]
+
+    @pytest.mark.asyncio
+    @pytest.mark.parametrize("body, total, verified", [
+        ({"store_name": "New name", "manual_total": 12.00}, 12.00, 1),          # amounts untouched
+        ({"price_corrections": {"item": 15.00}, "manual_total": 12.00}, 12.00, 0),
+        ({"price_corrections": {"item": 15.00}, "manual_total": 17.00}, 17.00, 1),
+        ({"price_corrections": {"item": 15.00}, "manual_total": 14.00}, 14.00, 1),  # less the 3.00 discount
+        ({"manual_total": 99.00}, 99.00, 0),
+        ({"deleted_item_ids": ["item"], "manual_total": 12.00}, 12.00, 0),
+        ({"new_items": [{"name": "Bag", "price": 1.00, "category": "Other"}]}, 12.00, 0),
+    ])
+    async def test_editing_an_approved_receipt_rechecks_its_balance(self, db, app, body, total, verified):
+        rid = await insert_receipt(db, status="verified", total=12.00, total_verified=1)
+        await db.execute("UPDATE receipts SET tax = 2, discounts = 3 WHERE id = ?", (rid,))
+        iid = await insert_item(db, rid, price=10.00)
+        body = dict(body)
+        if "price_corrections" in body:
+            body["price_corrections"] = {str(iid): body["price_corrections"]["item"]}
+        if "deleted_item_ids" in body:
+            body["deleted_item_ids"] = [iid]
+
+        async with AsyncClient(
+            transport=ASGITransport(app=app), base_url="http://test"
+        ) as client:
+            resp = await client.post(f"/api/receipts/{rid}/save", json=body)
+        assert resp.status_code == 200
+
+        async with db.execute("SELECT status, total, total_verified FROM receipts WHERE id = ?", (rid,)) as cur:
+            assert tuple(await cur.fetchone()) == ("verified", total, verified)
+
+    @pytest.mark.asyncio
     async def test_manual_total(self, db, app):
         rid = await insert_receipt(db, total=None)
 

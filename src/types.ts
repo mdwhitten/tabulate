@@ -36,6 +36,8 @@ export interface Receipt {
   status: ReceiptStatus
   total: number | null
   tax: number | null
+  /** Savings printed on the receipt, not part of `items`. */
+  discounts?: number | null
   total_verified: boolean
   verification_message: string | null
   ocr_raw: string | null
