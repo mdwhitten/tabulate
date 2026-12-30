@@ -18,6 +18,7 @@ CREATE TABLE categories (
     icon        TEXT NOT NULL DEFAULT '🏷️',
     is_builtin  INTEGER NOT NULL DEFAULT 0,
     is_disabled INTEGER NOT NULL DEFAULT 0,
+    exclude_from_totals INTEGER NOT NULL DEFAULT 0,
     sort_order  INTEGER NOT NULL DEFAULT 100,
     created_at  TEXT DEFAULT (datetime('now'))
 );

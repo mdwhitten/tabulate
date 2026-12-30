@@ -5,6 +5,7 @@ import {
   updateCategory,
   deleteCategory,
 } from '../api/categories'
+import { trendKeys } from './useTrends'
 import type { CategoryCreate, CategoryUpdate } from '../api/categories'
 
 export const categoryKeys = {
@@ -32,7 +33,10 @@ export function useUpdateCategory() {
   return useMutation({
     mutationFn: ({ id, ...body }: { id: number } & CategoryUpdate) =>
       updateCategory(id, body),
-    onSuccess: () => qc.invalidateQueries({ queryKey: categoryKeys.list() }),
+    onSuccess: () => {
+      qc.invalidateQueries({ queryKey: trendKeys.all() })
+      return qc.invalidateQueries({ queryKey: categoryKeys.list() })
+    },
   })
 }
 

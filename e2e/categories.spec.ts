@@ -15,7 +15,7 @@ test.describe('Categories Management', () => {
   })
 
   test('create a new custom category', async ({ page }) => {
-    const newCat = { id: 100, name: 'Organic', icon: '🥬', color: '#7ab04f', is_builtin: false, is_disabled: false, sort_order: 100 }
+    const newCat = { id: 100, name: 'Organic', icon: '🥬', color: '#7ab04f', is_builtin: false, is_disabled: false, exclude_from_totals: false, sort_order: 100 }
 
     // Intercept the create POST
     await page.route('**/api/categories', async (route) => {
@@ -50,7 +50,7 @@ test.describe('Categories Management', () => {
   })
 
   test('edit a custom category name', async ({ page }) => {
-    const customCat = { id: 100, name: 'Organic', icon: '🥬', color: '#7ab04f', is_builtin: false, is_disabled: false, sort_order: 100 }
+    const customCat = { id: 100, name: 'Organic', icon: '🥬', color: '#7ab04f', is_builtin: false, is_disabled: false, exclude_from_totals: false, sort_order: 100 }
     const allCats = [...CATEGORIES, customCat]
 
     await page.route('**/api/categories', route =>

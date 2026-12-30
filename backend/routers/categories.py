@@ -26,6 +26,7 @@ class CategoryOut(BaseModel):
     icon: str
     is_builtin: bool
     is_disabled: bool
+    exclude_from_totals: bool
     sort_order: int
     created_at: str
 
@@ -41,6 +42,7 @@ class CategoryUpdate(BaseModel):
     color: Optional[str] = None
     icon: Optional[str] = None
     is_disabled: Optional[bool] = None
+    exclude_from_totals: Optional[bool] = None
 
 
 def _row_to_out(r) -> dict:
@@ -48,6 +50,7 @@ def _row_to_out(r) -> dict:
         "id": r["id"], "name": r["name"], "color": r["color"], "icon": r["icon"],
         "is_builtin": bool(r["is_builtin"]),
         "is_disabled": bool(r["is_disabled"]) if r["is_disabled"] is not None else False,
+        "exclude_from_totals": bool(r["exclude_from_totals"]),
         "sort_order": r["sort_order"],
         "created_at": r["created_at"],
     }
@@ -105,7 +108,7 @@ async def update_category(
 
     is_builtin = bool(existing["is_builtin"])
 
-    # Built-ins cannot be renamed or recolored, but CAN be toggled disabled
+    # Built-ins cannot be renamed or recolored, but CAN be disabled or excluded from totals
     if is_builtin and (body.name or body.color or body.icon):
         raise HTTPException(403, "Built-in category name, color, and icon cannot be changed.")
 
@@ -113,6 +116,10 @@ async def update_category(
     new_color = body.color          if body.color else existing["color"]
     new_icon  = body.icon           if body.icon  else existing["icon"]
     new_disabled = int(body.is_disabled) if body.is_disabled is not None else (existing["is_disabled"] or 0)
+    new_excluded = (
+        int(body.exclude_from_totals) if body.exclude_from_totals is not None
+        else existing["exclude_from_totals"]
+    )
 
     if new_name != existing["name"]:
         async with db.execute(
@@ -126,8 +133,8 @@ async def update_category(
         await db.execute("UPDATE line_items SET category = ? WHERE category = ?",    (new_name, existing["name"]))
 
     await db.execute(
-        "UPDATE categories SET name = ?, color = ?, icon = ?, is_disabled = ? WHERE id = ?",
-        (new_name, new_color, new_icon, new_disabled, category_id),
+        "UPDATE categories SET name = ?, color = ?, icon = ?, is_disabled = ?, exclude_from_totals = ? WHERE id = ?",
+        (new_name, new_color, new_icon, new_disabled, new_excluded, category_id),
     )
     await db.commit()
 

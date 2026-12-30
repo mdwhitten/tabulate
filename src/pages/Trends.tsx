@@ -2,8 +2,10 @@ import { useState, useEffect, useMemo, useRef } from 'react'
 import { ChevronLeft, ChevronRight, ChevronDown, Loader2, X } from 'lucide-react'
 import { useMonthlyTrends, useCategoryItems } from '../hooks/useTrends'
 import { useCategoryList } from '../hooks/useCategories'
-import { catColor, catIcon, fmt, fmtShort } from '../lib/utils'
-import type { Category, CategoryItemDetail, TrendsResponse, MonthSummary } from '../types'
+import { catColor, catIcon, cn, fmt, fmtShort } from '../lib/utils'
+import { categoryStats } from '../lib/trendStats'
+import type { CategoryStats } from '../lib/trendStats'
+import type { Category, CategoryItemDetail, TrendsResponse } from '../types'
 
 // ── Constants ──────────────────────────────────────────────────────────────
 
@@ -32,10 +34,6 @@ function shortLabel(label: string): string {
   return label.split(' ')[0] ?? label
 }
 
-function fmtPct(pct: number): string {
-  return `${pct > 0 ? '+' : ''}${pct.toFixed(0)}%`
-}
-
 // ── Tooltip ────────────────────────────────────────────────────────────────
 
 interface TooltipInfo {
@@ -49,7 +47,7 @@ interface TooltipInfo {
 // ── Stacked bar SVG chart ──────────────────────────────────────────────────
 
 interface BarChartProps {
-  data:        TrendsResponse
+  data:        Pick<TrendsResponse, 'months' | 'categories'>
   selectedIdx: number
   onSelect:    (idx: number) => void
   cats?:       Category[]
@@ -218,6 +216,34 @@ function StackedBarChart({ data, selectedIdx, onSelect, cats }: BarChartProps) {
   )
 }
 
+// ── Category stats (shared content) ───────────────────────────────────────
+
+interface CategoryStatTilesProps {
+  stats: CategoryStats
+  monthCount: number
+  lifetimeAvg: number | null
+}
+
+function CategoryStatTiles({ stats, monthCount, lifetimeAvg }: CategoryStatTilesProps) {
+  const tiles: [string, number | null][] = [
+    ['Prev month', stats.prevAmount],
+    [`${monthCount}-month avg`, stats.average],
+    ['Lifetime avg', lifetimeAvg],
+  ]
+  return (
+    <dl className="grid grid-cols-3 gap-2 mb-2">
+      {tiles.map(([label, value]) => (
+        <div key={label} className="bg-gray-50 rounded-lg px-3 py-2">
+          <dt className="text-[11px] text-gray-500 whitespace-nowrap">{label}</dt>
+          <dd className="text-sm font-mono font-semibold tabular-nums text-gray-800">
+            {value == null ? '—' : fmt(value)}
+          </dd>
+        </div>
+      ))}
+    </dl>
+  )
+}
+
 // ── Category items list (shared content) ──────────────────────────────────
 
 interface CategoryItemsListProps {
@@ -284,10 +310,11 @@ interface CategoryItemsSheetProps {
   items: CategoryItemDetail[]
   isLoading: boolean
   cats?: Category[]
+  stats: React.ReactNode
   onClose: () => void
 }
 
-function CategoryItemsSheet({ category, monthLabel, items, isLoading, cats, onClose }: CategoryItemsSheetProps) {
+function CategoryItemsSheet({ category, monthLabel, items, isLoading, cats, stats, onClose }: CategoryItemsSheetProps) {
   const backdropRef = useRef<HTMLDivElement>(null)
 
   useEffect(() => {
@@ -327,6 +354,7 @@ function CategoryItemsSheet({ category, monthLabel, items, isLoading, cats, onCl
 
         {/* Content */}
         <div className="px-5 pb-5 overflow-y-auto">
+          {stats}
           <CategoryItemsList items={items} isLoading={isLoading} category={category} cats={cats} />
         </div>
       </div>
@@ -336,61 +364,18 @@ function CategoryItemsSheet({ category, monthLabel, items, isLoading, cats, onCl
 
 // ── Month breakdown ────────────────────────────────────────────────────────
 
-interface BreakdownEntry {
-  category:  string
-  amount:    number
-  avgAmount: number
-  sharePct:  number
-  changePct: number | null
-}
-
 interface BreakdownProps {
-  month:            MonthSummary
-  prevMonth:        MonthSummary | null
-  allMonths:        MonthSummary[]
+  entries:          CategoryStats[]
   selIdx:           number
   cats?:            Category[]
   expandedCategory: string | null
   onToggleCategory: (cat: string) => void
+  renderStats:      (stats: CategoryStats) => React.ReactNode
   categoryItems:    CategoryItemDetail[]
   categoryItemsLoading: boolean
 }
 
-function MonthBreakdown({ month, prevMonth, allMonths, selIdx, cats, expandedCategory, onToggleCategory, categoryItems, categoryItemsLoading }: BreakdownProps) {
-  const entries = useMemo<BreakdownEntry[]>(() => {
-    const allCats = new Set([
-      ...Object.keys(month.by_category),
-      ...(prevMonth ? Object.keys(prevMonth.by_category) : []),
-    ])
-
-    // Compute average per category across all months
-    const catAvg: Record<string, number> = {}
-    for (const cat of allCats) {
-      let sum = 0, count = 0
-      for (const m of allMonths) {
-        const val = m.by_category[cat] ?? 0
-        if (val > 0) { sum += val; count++ }
-      }
-      catAvg[cat] = count > 0 ? sum / count : 0
-    }
-
-    const rows: BreakdownEntry[] = []
-    for (const cat of allCats) {
-      const amount     = month.by_category[cat] ?? 0
-      const prevAmount = prevMonth ? (prevMonth.by_category[cat] ?? 0) : null
-      if (amount <= 0 && (prevAmount == null || prevAmount <= 0)) continue
-      const changePct  = prevAmount != null && prevAmount > 0
-        ? ((amount - prevAmount) / prevAmount) * 100
-        : null
-      rows.push({ category: cat, amount, avgAmount: catAvg[cat] ?? 0, sharePct: 0, changePct })
-    }
-
-    rows.sort((a, b) => b.amount - a.amount)
-    const maxAmt = rows.reduce((m, r) => Math.max(m, r.amount), 0)
-    for (const r of rows) r.sharePct = maxAmt > 0 ? (r.amount / maxAmt) * 100 : 0
-    return rows
-  }, [month, prevMonth, allMonths])
-
+function MonthBreakdown({ entries, selIdx, cats, expandedCategory, onToggleCategory, renderStats, categoryItems, categoryItemsLoading }: BreakdownProps) {
   return (
     <div key={selIdx} className="space-y-1">
       {entries.length === 0 && (
@@ -398,9 +383,7 @@ function MonthBreakdown({ month, prevMonth, allMonths, selIdx, cats, expandedCat
       )}
       {entries.map((entry, i) => {
         const isZero     = entry.amount === 0
-        const changeDown = entry.changePct != null && entry.changePct < 0
-        const changeUp   = entry.changePct != null && entry.changePct > 0
-        const changeNone = entry.changePct == null || entry.changePct === 0
+        const pct        = entry.vsAvgPct
         const isExpanded = expandedCategory === entry.category
 
         return (
@@ -412,7 +395,7 @@ function MonthBreakdown({ month, prevMonth, allMonths, selIdx, cats, expandedCat
                 'flex items-center gap-3 py-2 px-1 rounded-xl cursor-pointer transition-colors',
                 isExpanded ? 'bg-gray-50' : 'hover:bg-gray-50',
               ].join(' ')}
-              onClick={() => !isZero && onToggleCategory(entry.category)}
+              onClick={() => onToggleCategory(entry.category)}
               role="button"
               aria-expanded={isExpanded}
             >
@@ -435,34 +418,24 @@ function MonthBreakdown({ month, prevMonth, allMonths, selIdx, cats, expandedCat
                 {isZero ? '—' : fmt(entry.amount)}
               </span>
 
-              <span className="text-sm font-mono tabular-nums text-gray-400 w-16 text-right shrink-0 hidden sm:inline">
-                {entry.avgAmount > 0 ? fmt(entry.avgAmount) : '—'}
-              </span>
-
-              <span className={[
+              <span className={cn(
                 'text-xs font-mono tabular-nums w-14 text-right shrink-0',
-                changeDown ? 'text-emerald-500' : '',
-                changeUp   ? 'text-red-400'     : '',
-                changeNone ? 'text-gray-400'    : '',
-              ].join(' ')}>
-                {entry.changePct == null ? '—'
-                  : changeNone ? '→ 0%'
-                  : <>{changeDown ? '↓' : '↑'} {fmtPct(Math.abs(entry.changePct))}</>
-                }
+                pct == null || pct === 0 ? 'text-gray-400' : pct < 0 ? 'text-emerald-500' : 'text-red-400',
+              )}>
+                {pct == null ? '—' : `${pct === 0 ? '→' : pct < 0 ? '↓' : '↑'} ${Math.abs(pct)}%`}
               </span>
 
-              {!isZero && (
-                <ChevronDown className={[
-                  'w-4 h-4 text-gray-400 shrink-0 transition-transform duration-200',
-                  isExpanded ? 'rotate-180' : '',
-                ].join(' ')} />
-              )}
+              <ChevronDown className={cn(
+                'w-4 h-4 text-gray-400 shrink-0 transition-transform duration-200',
+                isExpanded && 'rotate-180',
+              )} />
             </div>
 
             {/* Desktop inline expansion */}
             {isExpanded && (
               <div className="hidden sm:block ml-8 mr-1 mb-2 mt-1 pl-4 border-l-2 rounded-b-lg"
                 style={{ borderColor: catColor(entry.category, cats) + '40' }}>
+                {renderStats(entry)}
                 <CategoryItemsList
                   items={categoryItems}
                   isLoading={categoryItemsLoading}
@@ -487,7 +460,7 @@ export function Trends() {
   const [selectedIdx, setSelectedIdx] = useState(0)
   const [expandedCategory, setExpandedCategory] = useState<string | null>(null)
 
-  const months     = data?.months ?? []
+  const months     = useMemo(() => data?.months ?? [], [data])
 
   // Sync selectedIdx to the latest month when data first loads
   const monthCount = months.length
@@ -498,9 +471,20 @@ export function Trends() {
   const safeIdx    = Math.min(selectedIdx, Math.max(0, months.length - 1))
 
   const selectedMonth = months[safeIdx] ?? null
-  const prevMonth     = safeIdx > 0 ? months[safeIdx - 1] : null
   const canGoPrev     = safeIdx > 0
   const canGoNext     = safeIdx < months.length - 1
+
+  const entries       = useMemo(() => categoryStats(months, safeIdx), [months, safeIdx])
+  const expandedEntry = entries.find(e => e.category === expandedCategory) ?? null
+  const hiddenCats    = (cats ?? []).filter(c => c.exclude_from_totals && !c.is_disabled)
+
+  const renderStats = (stats: CategoryStats) => (
+    <CategoryStatTiles
+      stats={stats}
+      monthCount={months.length}
+      lifetimeAvg={data?.lifetime_avg[stats.category] ?? null}
+    />
+  )
 
   // Reset expanded category when month changes
   const prevSafeIdx = useRef(safeIdx)
@@ -615,32 +599,34 @@ export function Trends() {
 
               <div className="hidden sm:flex items-center gap-3 text-[11px] uppercase tracking-widest font-semibold text-gray-400 pr-1">
                 <span className="w-16 text-right">Amount</span>
-                <span className="w-16 text-center">Avg</span>
-                <span className="w-14 text-right">vs prev</span>
+                <span className="w-14 text-right">vs avg</span>
+                <span className="w-4" />
               </div>
             </div>
 
             <MonthBreakdown
-              month={selectedMonth} prevMonth={prevMonth} allMonths={months} selIdx={safeIdx} cats={cats}
+              entries={entries} selIdx={safeIdx} cats={cats} renderStats={renderStats}
               expandedCategory={expandedCategory} onToggleCategory={handleToggleCategory}
               categoryItems={categoryItems} categoryItemsLoading={categoryItemsLoading}
             />
 
             {/* Hint */}
             <p className="mt-3 text-[11px] text-gray-400 text-center">
-              {prevMonth == null
-                ? 'No previous month to compare against.'
-                : 'Tap a category to see individual items.'}
+              Compared with the {months.length}-month average. Tap a category for details and items.
+              {hiddenCats.length > 0 && (
+                <span className="block mt-1">Not counted: {hiddenCats.map(c => c.name).join(', ')}</span>
+              )}
             </p>
           </div>
         )}
       </div>
 
       {/* Mobile bottom sheet */}
-      {expandedCategory && selectedMonth && (
+      {expandedEntry && selectedMonth && (
         <div className="sm:hidden">
           <CategoryItemsSheet
-            category={expandedCategory}
+            category={expandedEntry.category}
+            stats={renderStats(expandedEntry)}
             monthLabel={selectedMonth.month_label}
             items={categoryItems}
             isLoading={categoryItemsLoading}

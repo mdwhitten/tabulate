@@ -84,10 +84,14 @@ Each hooks file exports a `*Keys` object (e.g. `receiptKeys`, `categoryKeys`) us
 | `Receipt` | `id`, `status`, `items[]`, `thumbnail_path`, `processing_error` — NO `verification_message` |
 | `ReceiptSummary` | `id`, `item_count` — NO `items[]` |
 | `SaveReceiptBody` | `items[]`, `status`, `store_name?` |
+| `Category` | `is_disabled` (not offered in the picker / to the AI, not in trends), `exclude_from_totals` (a "hidden category" in Settings: still usable, but left out of every total, average and trend) |
+| `TrendsResponse` | `months[]`, `categories[]`, `lifetime_avg` (by category) — none include excluded categories |
 | `ItemMapping` | `source` field (NOT `category_source`) |
 | `ReceiptProcessingStatus` | `id`, `status`, `progress` (while processing), `error` (when failed), `result` (`ProcessingResult`, when done) |
 
 Receipt `status`: `processing` (upload accepted, being read in the background) → `pending` (read, awaiting review) → `verified` (approved); or `processing` → `failed` (`processing_error` says why; retryable).
+
+Averages in Trends (`src/lib/trendStats.ts`, `lifetime_avg`) are per month over every month that has receipts, counting months without that category as $0. `/trends/summary` and `/trends/stores` work from receipt totals (incl. tax): a receipt with some excluded items keeps the share of its total that the other items make up.
 
 ### Upload = accept, then process in the background
 

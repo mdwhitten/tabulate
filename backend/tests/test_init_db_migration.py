@@ -152,3 +152,31 @@ async def test_fix_no_spaces_is_noop(db):
 
     mappings_after = await get_all_mappings(db)
     assert mappings_before == mappings_after
+
+
+@pytest.mark.asyncio
+async def test_init_db_adds_exclude_from_totals(tmp_path, monkeypatch):
+    """A database from before hidden categories gets the column, with nothing hidden."""
+    from db import database
+
+    path = str(tmp_path / "old.db")
+    async with aiosqlite.connect(path) as old:
+        await old.execute(
+            """CREATE TABLE categories (
+                id INTEGER PRIMARY KEY AUTOINCREMENT, name TEXT NOT NULL UNIQUE,
+                color TEXT, icon TEXT, is_builtin INTEGER NOT NULL DEFAULT 0,
+                is_disabled INTEGER NOT NULL DEFAULT 0,
+                sort_order INTEGER NOT NULL DEFAULT 100, created_at TEXT)"""
+        )
+        await old.execute("INSERT INTO categories (name) VALUES ('Software')")
+        await old.commit()
+
+    monkeypatch.setattr(database, "DB_PATH", path)
+    await database.init_db()
+    await database.init_db()
+
+    async with aiosqlite.connect(path) as conn:
+        async with conn.execute("SELECT name, exclude_from_totals FROM categories") as cur:
+            rows = dict(await cur.fetchall())
+    assert rows["Software"] == 0
+    assert set(rows.values()) == {0}

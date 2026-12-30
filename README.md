@@ -22,8 +22,8 @@ Self-hosted grocery receipt tracker. Scan receipts with your phone or browser, l
 - **OCR + AI parsing** — Tesseract extracts text; Claude Vision enriches store name, date, and line items
 - **Review & verify** — correct categories and prices before saving; total verification check
 - **Learned items** — corrections are remembered and applied automatically on future scans
-- **Trends** — stacked bar chart of monthly spending by category with month-over-month deltas
-- **Categories** — built-in and custom categories with icons, colors, enable/disable
+- **Trends** — stacked bar chart of monthly spending by category compared with the 6-month average; open a category for its items, previous month and lifetime average
+- **Categories** — built-in and custom categories with icons, colors, enable/disable; hide non-grocery categories from totals and trends in Settings
 
 ## Screenshots
 

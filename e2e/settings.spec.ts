@@ -1,4 +1,4 @@
-import { test, expect, YNAB_CONFIG } from './fixtures'
+import { test, expect, YNAB_CONFIG, CATEGORIES } from './fixtures'
 
 test.describe('Settings — YNAB integration', () => {
   test('renders YNAB settings with token detected', async ({ page }) => {
@@ -62,5 +62,26 @@ test.describe('Settings — YNAB integration', () => {
     expect(putBody).not.toBeNull()
     expect(putBody.account_id).toBe('account-2')
     expect(putBody.enabled).toBe(true)
+  })
+})
+
+test.describe('Settings — hidden categories', () => {
+  test('toggling a category saves it right away', async ({ page }) => {
+    const state = CATEGORIES.map(c => ({ ...c }))
+    let patchBody: unknown = null
+    await page.route('**/api/categories', route => route.fulfill({ json: state }))
+    await page.route(/\/api\/categories\/\d+$/, route => {
+      const cat = state.find(c => route.request().url().endsWith(`/${c.id}`))!
+      patchBody = route.request().postDataJSON()
+      Object.assign(cat, patchBody)
+      return route.fulfill({ json: cat })
+    })
+    await page.goto('/settings')
+
+    const toggle = page.getByRole('switch', { name: 'Hide Other from totals' })
+    await expect(toggle).toHaveAttribute('aria-checked', 'false')
+    await toggle.click()
+    await expect(toggle).toHaveAttribute('aria-checked', 'true')
+    expect(patchBody).toEqual({ exclude_from_totals: true })
   })
 })

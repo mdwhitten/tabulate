@@ -41,7 +41,7 @@ describe('catColor', () => {
   })
   it('prefers custom category color over builtin', () => {
     const cats: Category[] = [
-      { id: 1, name: 'Produce', icon: '🥬', color: '#ff0000', is_builtin: false, is_disabled: false },
+      { id: 1, name: 'Produce', icon: '🥬', color: '#ff0000', is_builtin: false, is_disabled: false, exclude_from_totals: false },
     ]
     expect(catColor('Produce', cats)).toBe('#ff0000')
   })
@@ -58,7 +58,7 @@ describe('catIcon', () => {
   })
   it('prefers custom category icon over builtin', () => {
     const cats: Category[] = [
-      { id: 1, name: 'Frozen', icon: '❄️', color: '#000', is_builtin: false, is_disabled: false },
+      { id: 1, name: 'Frozen', icon: '❄️', color: '#000', is_builtin: false, is_disabled: false, exclude_from_totals: false },
     ]
     expect(catIcon('Frozen', cats)).toBe('❄️')
   })

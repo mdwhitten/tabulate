@@ -5,6 +5,8 @@ export interface Category {
   color: string
   is_builtin: boolean
   is_disabled: boolean
+  /** A "hidden category": usable, but left out of totals and trends. */
+  exclude_from_totals: boolean
 }
 
 export interface LineItem {
@@ -68,6 +70,8 @@ export interface MonthSummary {
 export interface TrendsResponse {
   months: MonthSummary[]
   categories: string[]
+  /** Average per month, by category, over every month with receipts. */
+  lifetime_avg: Record<string, number>
 }
 
 export interface CategoryItemDetail {

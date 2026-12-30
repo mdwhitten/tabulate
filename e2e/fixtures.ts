@@ -3,15 +3,15 @@ import { test as base, type Page } from '@playwright/test'
 // ── Mock data ───────────────────────────────────────────────────────────────
 
 export const CATEGORIES = [
-  { id: 1, name: 'Produce',      icon: '🥬', color: '#7ab04f', is_builtin: true,  is_disabled: false, sort_order: 10 },
-  { id: 2, name: 'Dairy & Eggs', icon: '🥛', color: '#4f7ab0', is_builtin: true,  is_disabled: false, sort_order: 20 },
-  { id: 3, name: 'Meat & Deli',  icon: '🥩', color: '#b04f70', is_builtin: true,  is_disabled: false, sort_order: 30 },
-  { id: 4, name: 'Bakery',       icon: '🍞', color: '#b08a4f', is_builtin: true,  is_disabled: false, sort_order: 40 },
-  { id: 5, name: 'Beverages',    icon: '🥤', color: '#5898b8', is_builtin: true,  is_disabled: false, sort_order: 50 },
-  { id: 6, name: 'Snacks',       icon: '🍿', color: '#8068c0', is_builtin: true,  is_disabled: false, sort_order: 60 },
-  { id: 7, name: 'Pantry',       icon: '🥫', color: '#c08850', is_builtin: true,  is_disabled: false, sort_order: 70 },
-  { id: 8, name: 'Frozen',       icon: '🧊', color: '#50b090', is_builtin: true,  is_disabled: false, sort_order: 80 },
-  { id: 9, name: 'Other',        icon: '🏷️', color: '#a0607a', is_builtin: true,  is_disabled: false, sort_order: 90 },
+  { id: 1, name: 'Produce',      icon: '🥬', color: '#7ab04f', is_builtin: true,  is_disabled: false, exclude_from_totals: false, sort_order: 10 },
+  { id: 2, name: 'Dairy & Eggs', icon: '🥛', color: '#4f7ab0', is_builtin: true,  is_disabled: false, exclude_from_totals: false, sort_order: 20 },
+  { id: 3, name: 'Meat & Deli',  icon: '🥩', color: '#b04f70', is_builtin: true,  is_disabled: false, exclude_from_totals: false, sort_order: 30 },
+  { id: 4, name: 'Bakery',       icon: '🍞', color: '#b08a4f', is_builtin: true,  is_disabled: false, exclude_from_totals: false, sort_order: 40 },
+  { id: 5, name: 'Beverages',    icon: '🥤', color: '#5898b8', is_builtin: true,  is_disabled: false, exclude_from_totals: false, sort_order: 50 },
+  { id: 6, name: 'Snacks',       icon: '🍿', color: '#8068c0', is_builtin: true,  is_disabled: false, exclude_from_totals: false, sort_order: 60 },
+  { id: 7, name: 'Pantry',       icon: '🥫', color: '#c08850', is_builtin: true,  is_disabled: false, exclude_from_totals: false, sort_order: 70 },
+  { id: 8, name: 'Frozen',       icon: '🧊', color: '#50b090', is_builtin: true,  is_disabled: false, exclude_from_totals: false, sort_order: 80 },
+  { id: 9, name: 'Other',        icon: '🏷️', color: '#a0607a', is_builtin: true,  is_disabled: false, exclude_from_totals: false, sort_order: 90 },
 ]
 
 export const RECEIPTS: ReceiptSummary[] = [
@@ -62,7 +62,8 @@ function makeMonthTrends() {
     { year: 2026, month: 2,  month_label: 'Feb 2026', total: 386.44, by_category: { Produce: 92.30, 'Dairy & Eggs': 51.20, 'Meat & Deli': 105.80, Bakery: 32.14, Beverages: 55.00, Other: 50.00 } },
   ]
   const categories = ['Produce', 'Dairy & Eggs', 'Meat & Deli', 'Bakery', 'Beverages', 'Other']
-  return { months, categories }
+  const lifetime_avg = { Produce: 80.10, 'Dairy & Eggs': 44.20, 'Meat & Deli': 99.70, Bakery: 30.60, Beverages: 50.90, Other: 58.30 }
+  return { months, categories, lifetime_avg }
 }
 
 export const TRENDS = makeMonthTrends()

@@ -1,16 +1,16 @@
 import type { Receipt, Category, ReceiptSummary, TrendsResponse, ItemMapping } from './types'
 
 export const MOCK_CATEGORIES: Category[] = [
-  { id: 1,  name: 'Produce',        icon: '🥦', color: '#2d7a4f', is_builtin: true,  is_disabled: false },
-  { id: 2,  name: 'Meat & Seafood', icon: '🥩', color: '#c4622d', is_builtin: true,  is_disabled: false },
-  { id: 3,  name: 'Dairy & Eggs',   icon: '🥚', color: '#2d5fa0', is_builtin: true,  is_disabled: false },
-  { id: 4,  name: 'Snacks',         icon: '🍿', color: '#d4a017', is_builtin: true,  is_disabled: false },
-  { id: 5,  name: 'Pantry',         icon: '🥫', color: '#6b4fa0', is_builtin: true,  is_disabled: false },
-  { id: 6,  name: 'Beverages',      icon: '☕', color: '#4a90a4', is_builtin: true,  is_disabled: false },
-  { id: 7,  name: 'Frozen',         icon: '🧊', color: '#4f7ab0', is_builtin: true,  is_disabled: false },
-  { id: 8,  name: 'Household',      icon: '🧹', color: '#8a7d6b', is_builtin: true,  is_disabled: false },
-  { id: 9,  name: 'Cleaning',       icon: '🧼', color: '#7ab04f', is_builtin: true,  is_disabled: false },
-  { id: 10, name: 'Other',          icon: '📦', color: '#b08a4f', is_builtin: true,  is_disabled: false },
+  { id: 1,  name: 'Produce',        icon: '🥦', color: '#2d7a4f', is_builtin: true,  is_disabled: false, exclude_from_totals: false },
+  { id: 2,  name: 'Meat & Seafood', icon: '🥩', color: '#c4622d', is_builtin: true,  is_disabled: false, exclude_from_totals: false },
+  { id: 3,  name: 'Dairy & Eggs',   icon: '🥚', color: '#2d5fa0', is_builtin: true,  is_disabled: false, exclude_from_totals: false },
+  { id: 4,  name: 'Snacks',         icon: '🍿', color: '#d4a017', is_builtin: true,  is_disabled: false, exclude_from_totals: false },
+  { id: 5,  name: 'Pantry',         icon: '🥫', color: '#6b4fa0', is_builtin: true,  is_disabled: false, exclude_from_totals: false },
+  { id: 6,  name: 'Beverages',      icon: '☕', color: '#4a90a4', is_builtin: true,  is_disabled: false, exclude_from_totals: false },
+  { id: 7,  name: 'Frozen',         icon: '🧊', color: '#4f7ab0', is_builtin: true,  is_disabled: false, exclude_from_totals: false },
+  { id: 8,  name: 'Household',      icon: '🧹', color: '#8a7d6b', is_builtin: true,  is_disabled: false, exclude_from_totals: false },
+  { id: 9,  name: 'Cleaning',       icon: '🧼', color: '#7ab04f', is_builtin: true,  is_disabled: false, exclude_from_totals: false },
+  { id: 10, name: 'Other',          icon: '📦', color: '#b08a4f', is_builtin: true,  is_disabled: false, exclude_from_totals: false },
 ]
 
 export const MOCK_RECEIPT: Receipt = {
@@ -86,6 +86,7 @@ export const MOCK_RECEIPTS: ReceiptSummary[] = [
 ]
 
 export const MOCK_TRENDS: TrendsResponse = {
+  lifetime_avg: {},
   categories: ['Produce','Meat & Seafood','Dairy & Eggs','Snacks','Pantry','Beverages','Frozen','Household','Cleaning'],
   months: [
     { year: 2025, month: 9,  month_label: 'Sep 2025', total: 198.40, by_category: { 'Produce': 32.10, 'Meat & Seafood': 54.20, 'Dairy & Eggs': 28.40, 'Snacks': 15.60, 'Pantry': 38.90, 'Beverages': 12.30, 'Frozen': 0,     'Household': 11.20, 'Cleaning': 5.70  } },
