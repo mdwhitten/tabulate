@@ -431,9 +431,11 @@ class TestConcurrency:
         with patch("routers.receipts.extract_receipt_with_ai", new=gate):
             async with client_for(app) as client:
                 ids = [await enqueue(client) for _ in range(5)]
-                await asyncio.wait_for(gate.started.wait(), timeout=5)
-                for _ in range(20):
-                    await asyncio.sleep(0)      # let every job that can start, start
+                # Jobs reach the gate at their own pace (DB and image work runs on threads)
+                async with asyncio.timeout(5):
+                    while gate.running < 2:
+                        await asyncio.sleep(0.01)
+                await asyncio.sleep(0.05)       # a third job over the cap would show up now
 
                 stages = [s["progress"]["stage"] for s in await status_of(client, *ids)]
                 assert stages.count("queued") == 3
