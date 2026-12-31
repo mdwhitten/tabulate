@@ -66,7 +66,7 @@ test.describe('Settings — YNAB integration', () => {
 })
 
 test.describe('Settings — hidden categories', () => {
-  test('toggling a category saves it right away', async ({ page }) => {
+  test('categories are picked in a dropdown and saved right away', async ({ page }) => {
     const state = CATEGORIES.map(c => ({ ...c }))
     let patchBody: unknown = null
     await page.route('**/api/categories', route => route.fulfill({ json: state }))
@@ -78,10 +78,22 @@ test.describe('Settings — hidden categories', () => {
     })
     await page.goto('/settings')
 
-    const toggle = page.getByRole('switch', { name: 'Hide Other from totals' })
-    await expect(toggle).toHaveAttribute('aria-checked', 'false')
-    await toggle.click()
-    await expect(toggle).toHaveAttribute('aria-checked', 'true')
+    const card = page.getByRole('region', { name: 'Hidden categories' })
+    const picker = card.getByRole('button')
+    await expect(picker).toHaveText('None hidden')
+    await expect(card.getByRole('checkbox')).toHaveCount(0)
+
+    // Several can be ticked without the list closing
+    await picker.click()
+    await card.getByRole('checkbox', { name: 'Other' }).click()
+    await expect(picker).toContainText('Other')
     expect(patchBody).toEqual({ exclude_from_totals: true })
+    await card.getByRole('checkbox', { name: 'Produce' }).click()
+    await expect(picker).toContainText('Produce')
+    await expect(card.getByRole('checkbox', { name: 'Other' })).toBeChecked()
+
+    await page.keyboard.press('Escape')
+    await expect(card.getByRole('checkbox')).toHaveCount(0)
+    await expect(picker).toContainText('Other')
   })
 })

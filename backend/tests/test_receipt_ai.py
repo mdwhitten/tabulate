@@ -23,6 +23,7 @@ import pytest
 from PIL import Image, ImageDraw
 
 from services import receipt_ai
+from services.ocr_service import verify_total
 from services.receipt_ai import (
     TILE_MAX_HEIGHT,
     TILE_OVERLAP,
@@ -53,13 +54,14 @@ def make_receipt_image(width: int, height: int, line_height: int = 20, gap: int 
     return buf.getvalue()
 
 
-def item(name, line_total, qty=1, price=None, category="Pantry", display=None):
+def item(name, line_total, qty=1, price=None, category="Pantry", display=None, discount=0):
     return {
         "name": name,
         "display_name": display or name.title(),
         "quantity": qty,
         "price": price if price is not None else round(line_total / qty, 2),
         "line_total": line_total,
+        "discount": discount,
         "category": category,
     }
 
@@ -574,3 +576,36 @@ async def test_real_sdk_stream_and_followup_replay(api_key, small_jpeg):
     replay = second_req["messages"][1]["content"]
     assert replay[0] == {"type": "thinking", "thinking": "", "signature": "sig123"}
     assert replay[1]["type"] == "text" and set(replay[1]) == {"type", "text"}
+
+
+class TestItemDiscounts:
+    """Discounts stay with the item they were printed for."""
+
+    def data(self, *discounts, savings=0.0, total=7.00):
+        items = [item(f"ITEM {i}", 5.00, discount=d) for i, d in enumerate(discounts)]
+        return {**aldi_like(), "tax": 0, "discounts": savings, "total": total,
+                "printed_item_count": None, "items": items}
+
+    def test_kept_on_the_item_and_reconciled(self):
+        data = self.data(3.00, 0)
+        assert find_discrepancies(data) == []
+        parsed = _to_parsed(data, None)
+        assert [i["discount"] for i in parsed.raw_items] == [3.00, 0]
+        assert [i["price"] for i in parsed.raw_items] == [5.00, 5.00]   # as printed
+        assert parsed.discounts == 0
+        assert verify_total(parsed)[0]
+
+    def test_sign_does_not_matter(self):
+        data = self.data(-2.00, 0, savings=-1.00)
+        assert find_discrepancies(data) == []
+        parsed = _to_parsed(data, None)
+        assert (parsed.raw_items[0]["discount"], parsed.discounts) == (2.00, 1.00)
+
+    def test_missing_discount_is_a_discrepancy(self):
+        assert "sum to 10.00" in find_discrepancies(self.data(0, 0))[0]
+
+    def test_more_than_the_item_cost_becomes_receipt_savings(self):
+        data = self.data(6.00, 0, total=4.00)
+        parsed = _to_parsed(data, None)
+        assert ([i["discount"] for i in parsed.raw_items], parsed.discounts) == ([0, 0], 6.00)
+        assert verify_total(parsed)[0]

@@ -2,6 +2,7 @@ import { useState, useEffect, useMemo, useRef } from 'react'
 import { ChevronLeft, ChevronRight, ChevronDown, Loader2, X } from 'lucide-react'
 import { useMonthlyTrends, useCategoryItems } from '../hooks/useTrends'
 import { useCategoryList } from '../hooks/useCategories'
+import { lineTotal } from '../lib/receiptBreakdown'
 import { catColor, catIcon, cn, fmt, fmtShort } from '../lib/utils'
 import { categoryStats } from '../lib/trendStats'
 import type { CategoryStats } from '../lib/trendStats'
@@ -269,7 +270,7 @@ function CategoryItemsList({ items, isLoading, category, cats }: CategoryItemsLi
     )
   }
 
-  const total = items.reduce((s, it) => s + it.price * it.quantity, 0)
+  const total = items.reduce((s, it) => s + lineTotal(it), 0)
   const hasStore = items.some(it => it.store_name)
 
   return (
@@ -283,7 +284,7 @@ function CategoryItemsList({ items, isLoading, category, cats }: CategoryItemsLi
             )}
           </span>
           <span className="font-mono tabular-nums text-gray-700 w-16 text-right shrink-0">
-            {fmt(it.price * it.quantity)}
+            {fmt(lineTotal(it))}
           </span>
           {hasStore && (
             <span className="text-xs text-gray-400 truncate w-20 text-right shrink-0 hidden sm:inline">

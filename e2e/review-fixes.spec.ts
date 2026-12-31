@@ -17,7 +17,7 @@ test.describe('Review Receipt — bug fixes', () => {
 
     await page.goto('/receipts/3')
 
-    const totalInput = page.getByPlaceholder('0.00')
+    const totalInput = page.getByLabel(/^(Enter|Receipt) total:/)
     await expect(totalInput).toBeVisible()
 
     // Type digit-by-digit; the field must retain the full value, not commit early
@@ -27,7 +27,7 @@ test.describe('Review Receipt — bug fixes', () => {
 
     // Committing on blur applies 300 as the total (verify bar now shows it)
     await totalInput.blur()
-    await expect(page.getByText(/\$300\.00/)).toBeVisible()
+    await expect(page.getByText(/receipt: \$300\.00/)).toBeVisible()
   })
 
   test('re-sync is blocked while there are unsaved edits', async ({ page, isMobile }) => {

@@ -493,6 +493,61 @@ class TestSaveReceipt:
             assert tuple(await cur.fetchone()) == ("verified", total, verified)
 
     @pytest.mark.asyncio
+    async def test_item_discount_tax_and_savings_corrections(self, db, app):
+        """10.00 − 4.00 off the item + 2.50 tax − 1.00 savings = 7.50."""
+        rid = await insert_receipt(db, status="verified", total=7.50, total_verified=0)
+        iid = await insert_item(db, rid, price=5.00, quantity=2)
+        other = await insert_item(db, await insert_receipt(db))
+
+        async with AsyncClient(
+            transport=ASGITransport(app=app), base_url="http://test"
+        ) as client:
+            resp = await client.post(f"/api/receipts/{rid}/save", json={
+                "discount_corrections": {str(iid): 4.00, str(other): 1.00}, "tax": 2.50, "discounts": 1.00,
+            })
+            assert resp.status_code == 200
+            got = (await client.get(f"/api/receipts/{rid}")).json()
+            assert (got["tax"], got["discounts"], got["total_verified"]) == (2.50, 1.00, True)
+            assert (got["items"][0]["price"], got["items"][0]["discount"]) == (5.00, 4.00)
+
+            # Left out = unchanged, 0 = none
+            await client.post(f"/api/receipts/{rid}/save", json={"discounts": 0})
+            got = (await client.get(f"/api/receipts/{rid}")).json()
+            assert (got["tax"], got["discounts"], got["total_verified"]) == (2.50, 0, False)
+
+        async with db.execute("SELECT discount FROM line_items WHERE id = ?", (other,)) as cur:
+            assert (await cur.fetchone())["discount"] == 0   # another receipt's item
+
+    @pytest.mark.asyncio
+    @pytest.mark.parametrize("body", [
+        {"tax": -1}, {"discounts": -1}, {"discount_corrections": {"1": -1}}, {"discount_corrections": {"1": "x"}},
+    ])
+    async def test_rejects_negative_tax_and_discounts(self, db, app, body):
+        rid = await insert_receipt(db)
+        async with AsyncClient(
+            transport=ASGITransport(app=app), base_url="http://test"
+        ) as client:
+            assert (await client.post(f"/api/receipts/{rid}/save", json=body)).status_code == 422
+
+    @pytest.mark.asyncio
+    async def test_draft_is_balanced_only_when_it_adds_up_until_approved(self, db, app):
+        rid = await insert_receipt(db, total=12.00)
+        await insert_item(db, rid, price=10.00)
+
+        async def verified_after(client, **body):
+            resp = await client.post(f"/api/receipts/{rid}/save", json={"manual_total": 12.00, **body})
+            assert resp.status_code == 200
+            return (await client.get(f"/api/receipts/{rid}")).json()["total_verified"]
+
+        async with AsyncClient(
+            transport=ASGITransport(app=app), base_url="http://test"
+        ) as client:
+            assert await verified_after(client) is False
+            assert await verified_after(client, tax=2.00) is True
+            assert await verified_after(client, tax=1.00) is False
+            assert await verified_after(client, approve=True) is True
+
+    @pytest.mark.asyncio
     async def test_manual_total(self, db, app):
         rid = await insert_receipt(db, total=None)
 

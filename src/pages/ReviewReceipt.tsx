@@ -7,14 +7,16 @@ import { LineItemsTable } from '../components/LineItemsTable'
 import type { LocalItem } from '../components/LineItemsTable'
 import { nextTempId } from '../components/LineItemsTable'
 import { ReceiptBreakdown } from '../components/ReceiptBreakdown'
+import { ReceiptTotals } from '../components/ReceiptTotals'
 import { ReceiptPreview } from '../components/ReceiptPreview'
 import { CropModal } from '../components/CropModal'
 import { replaceReceiptImage } from '../api/receipts'
 import { useRecategorize } from '../hooks/useReceipts'
 import { useYnabStatus, useSyncReceiptToYnab } from '../hooks/useYnab'
 import { fmt } from '../lib/utils'
-import { totalsGap } from '../lib/receiptTotals'
-import { reviewReducer, isDirty as computeIsDirty } from './reviewReducer'
+import { lineTotal } from '../lib/receiptBreakdown'
+import { savingsInItems, totalsGap } from '../lib/receiptTotals'
+import { initialState, reviewReducer, isDirty as computeIsDirty } from './reviewReducer'
 
 // ── YNAB sync status pill ──────────────────────────────────────────────────────
 
@@ -71,14 +73,7 @@ export function ReviewReceipt({
   const [aiOnlyFilter, setAiOnlyFilter] = useState(false)
   const showAiOnly = aiOnlyFilter && !isLocked
 
-  const [state, dispatch] = useReducer(reviewReducer, {
-    items:               receipt.items,
-    categoryCorrections: {},
-    priceCorrections:    {},
-    nameCorrections:     {},
-    deletedItemIds:      new Set<number>(),
-    manualTotal:         receipt.total ?? null,
-  })
+  const [state, dispatch] = useReducer(reviewReducer, receipt, initialState)
 
   // Locally-added items (not yet in DB, queued for save)
   const [localItems, setLocalItems] = useState<LocalItem[]>([])
@@ -180,26 +175,27 @@ export function ReviewReceipt({
   // ── Derived verification ─────────────────────────────────────────────────
 
   const subtotal = useMemo(
-    () => state.items.reduce((s, i) => s + i.price * i.quantity, 0)
+    () => state.items.reduce((s, i) => s + lineTotal(i), 0)
         + localItems.reduce((s, i) => s + i.price, 0),
     [state.items, localItems]
   )
+  const itemDiscounts = state.items.reduce((s, i) => s + (i.discount ?? 0), 0)
 
-  const tax   = receipt.tax ?? 0
-  const discounts = receipt.discounts ?? 0
+  const { tax, discounts } = state
   const total = state.manualTotal ?? receipt.total
   const gap   = total != null ? totalsGap({ subtotal, tax, discounts, total }) : null
 
   const { verifyStatus, verifyTitle, verifyDetail } = useMemo(() => {
-    if (receipt.total_verified && total === receipt.total && Object.keys(state.priceCorrections).length === 0
-        && state.deletedItemIds.size === 0 && localItems.length === 0) {
+    // Approved as it is, whether or not it adds up; while editing, show the actual sum
+    if (isLocked && receipt.total_verified) {
       return {
         verifyStatus: 'balanced' as const,
         verifyTitle:  'Total Balanced',
-        verifyDetail: receipt.verification_message ?? `Total: ${fmt(receipt.total ?? 0)}`,
+        verifyDetail: receipt.verification_message || `Total: ${fmt(receipt.total ?? 0)}`,
       }
     }
-    const sum = `Items ${fmt(subtotal)} + tax ${fmt(tax)}`
+    const savings = savingsInItems({ subtotal, tax, discounts, total }) ? 0 : discounts
+    const sum = `Items ${fmt(subtotal)} + tax ${fmt(tax)}${savings ? ` − savings ${fmt(savings)}` : ''}`
     if (total != null && gap === 0) {
       return {
         verifyStatus: 'balanced' as const,
@@ -211,7 +207,7 @@ export function ReviewReceipt({
       return {
         verifyStatus: 'warn' as const,
         verifyTitle:  'Total Mismatch',
-        verifyDetail: `${sum}${discounts ? ` − savings ${fmt(discounts)}` : ''} = ${fmt(subtotal + tax - discounts)}  (receipt: ${fmt(total)})`,
+        verifyDetail: `${sum} = ${fmt(subtotal + tax - discounts)}  (receipt: ${fmt(total)})`,
       }
     }
     return {
@@ -219,7 +215,7 @@ export function ReviewReceipt({
       verifyTitle:  'Total Not Found',
       verifyDetail: receipt.verification_message ?? 'Could not read receipt total.',
     }
-  }, [subtotal, tax, discounts, total, gap, state.priceCorrections, state.deletedItemIds, localItems, receipt])
+  }, [subtotal, tax, discounts, total, gap, isLocked, receipt])
 
   // ── Handlers ─────────────────────────────────────────────────────────────
 
@@ -229,6 +225,10 @@ export function ReviewReceipt({
 
   const handlePriceChange = useCallback((itemId: number, unitPrice: number) => {
     dispatch({ type: 'SET_PRICE', itemId, unitPrice })
+  }, [])
+
+  const handleDiscountChange = useCallback((itemId: number, discount: number) => {
+    dispatch({ type: 'SET_DISCOUNT', itemId, discount })
   }, [])
 
   const handleNameChange = useCallback((itemId: number, name: string) => {
@@ -268,10 +268,15 @@ export function ReviewReceipt({
         price_corrections: Object.fromEntries(
           Object.entries(state.priceCorrections).map(([k, v]) => [k, v])
         ),
+        discount_corrections: Object.fromEntries(
+          Object.entries(state.discountCorrections).map(([k, v]) => [k, v])
+        ),
         name_corrections: Object.fromEntries(
           Object.entries(state.nameCorrections).map(([k, v]) => [k, v])
         ),
         manual_total:    state.manualTotal ?? null,
+        tax:             state.tax !== (receipt.tax ?? 0) ? state.tax : null,
+        discounts:       state.discounts !== (receipt.discounts ?? 0) ? state.discounts : null,
         receipt_date:    receiptDate || null,
         store_name:      storeName   || null,
         new_items:       localItems.map(({ name, price, category }) => ({ name, price, category })),
@@ -281,7 +286,7 @@ export function ReviewReceipt({
     } finally {
       setSaving(false)
     }
-  }, [onSave, state, receiptDate, storeName, localItems])
+  }, [onSave, state, receipt, receiptDate, storeName, localItems])
 
   useEffect(() => { handleSaveRef.current = handleSave }, [handleSave])
 
@@ -315,8 +320,8 @@ export function ReviewReceipt({
         </div>
       )}
 
-      {/* Verify bar */}
-      <VerifyBar
+      {/* Verify bar — a saved receipt only needs it when something is off */}
+      {!(isLocked && verifyStatus === 'balanced') && <VerifyBar
         status={verifyStatus}
         title={verifyTitle}
         detail={verifyDetail}
@@ -332,7 +337,7 @@ export function ReviewReceipt({
             }
           : undefined
         }
-      />
+      />}
 
       {/* Main layout */}
       <div className="grid grid-cols-1 lg:grid-cols-[1.5fr_1fr] gap-3 mt-2">
@@ -483,12 +488,24 @@ export function ReviewReceipt({
               locked={isLocked}
               onCategoryChange={handleCategoryChange}
               onPriceChange={handlePriceChange}
+              onDiscountChange={handleDiscountChange}
               onNameChange={handleNameChange}
               onDeleteItem={handleDeleteItem}
               onAddItem={handleAddItem}
               onLocalItemChange={handleLocalItemChange}
               onDeleteLocal={handleDeleteLocal}
             />
+            )}
+            {!isLocked && (
+              <ReceiptTotals
+                subtotal={subtotal}
+                itemDiscounts={itemDiscounts}
+                tax={tax}
+                discounts={discounts}
+                total={total}
+                onTaxChange={v => dispatch({ type: 'SET_TAX', tax: v })}
+                onDiscountsChange={v => dispatch({ type: 'SET_DISCOUNTS', discounts: v })}
+              />
             )}
           </div>
 

@@ -72,6 +72,11 @@ async def init_db():
                 "ALTER TABLE categories ADD COLUMN exclude_from_totals INTEGER NOT NULL DEFAULT 0"
             )
             logger.info("Migration: added categories.exclude_from_totals")
+        async with db.execute("PRAGMA table_info(line_items)") as cur:
+            item_cols = {row[1] async for row in cur}
+        if "discount" not in item_cols:
+            await db.execute("ALTER TABLE line_items ADD COLUMN discount REAL NOT NULL DEFAULT 0")
+            logger.info("Migration: added line_items.discount")
         # Collapse spaces in normalized_key so OCR variants match
         # (e.g. "ground beef" → "groundbeef", "ice cream" → "icecream").
         # Runs on every startup but only touches rows that still contain spaces.
@@ -134,7 +139,7 @@ CREATE TABLE IF NOT EXISTS receipts (
     ocr_raw         TEXT,                  -- raw OCR output
     subtotal        REAL,
     tax             REAL,
-    discounts       REAL DEFAULT 0,
+    discounts       REAL DEFAULT 0,        -- savings not tied to one item (those are in line_items.discount)
     total           REAL,
     total_verified  INTEGER DEFAULT 0,     -- 1 if math checks out
     status          TEXT DEFAULT 'pending',-- processing | failed | pending | review | verified
@@ -150,6 +155,7 @@ CREATE TABLE IF NOT EXISTS line_items (
     clean_name      TEXT,                  -- normalized name
     price           REAL NOT NULL,
     quantity        REAL DEFAULT 1,
+    discount        REAL NOT NULL DEFAULT 0, -- taken off the whole line, positive: net = price * quantity - discount
     category        TEXT,
     category_source TEXT DEFAULT 'ai',     -- 'ai' | 'learned' | 'manual'
     ai_confidence   REAL,                  -- 0.0–1.0 from Claude

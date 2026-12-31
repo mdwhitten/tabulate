@@ -228,6 +228,51 @@ test.describe('Review Receipt Page', () => {
     expect(captured.body!.approve).toBe(false)
   })
 
+  test('item discount, tax and other savings can be corrected', async ({ page, isMobile }) => {
+    const captured = await mockVerifiedReceipt(page)
+    await page.goto('/receipts/1')
+    await expect(page.getByRole('heading', { name: 'Costco' })).toBeVisible()
+
+    // Paper Towels: 18.99 less 4.00
+    if (isMobile) {
+      await page.locator('button:visible >> svg.lucide-pencil').first().click()
+      await page.getByText('Paper Towels').locator('visible=true').click()
+      await page.getByLabel('Item discount').fill('4')
+      await expect(page.getByText('= $14.99')).toBeVisible()
+      await page.getByRole('button', { name: 'Done' }).click()
+    } else {
+      await page.getByRole('button', { name: /Edit/i }).first().click()
+      await page.getByRole('row', { name: /PAPER TOWELS/ }).getByRole('button', { name: '+ Discount' }).click()
+      await page.keyboard.type('4')
+      await expect(page.getByText('= $14.99')).toBeVisible()
+    }
+    await expect(page.getByText('after $4.00 in discounts')).toBeVisible()
+
+    // Items 41.44 + tax 3.00 − savings 1.50
+    await page.getByLabel('Tax', { exact: true }).fill('3')
+    await page.getByLabel('Other savings').fill('1.50')
+    await expect(page.getByText('Total Mismatch')).toBeVisible()
+    await page.getByLabel('Receipt total:').fill('42.94')
+    await expect(page.getByText('Total Balanced')).toBeVisible()
+
+    const saveResponse = page.waitForResponse(resp => /\/api\/receipts\/\d+\/save/.test(resp.url()))
+    await page.getByRole('button', { name: /^Save$/i }).locator('visible=true').first().click()
+    await saveResponse
+    expect(captured.body).toMatchObject({
+      discount_corrections: { 104: 4 }, price_corrections: {}, tax: 3, discounts: 1.5, manual_total: 42.94,
+    })
+  })
+
+  test('the balance bar shows on a verified receipt only while editing', async ({ page, isMobile }) => {
+    await mockVerifiedReceipt(page)
+    await page.goto('/receipts/1')
+    await expect(page.getByText(/items in \d categories/)).toBeVisible()
+    await expect(page.getByText(/^Total (Balanced|Mismatch)$/)).toHaveCount(0)
+    if (isMobile) await page.locator('button:visible >> svg.lucide-pencil').first().click()
+    else await page.getByRole('button', { name: /Edit/i }).first().click()
+    await expect(page.getByText(/^Total (Balanced|Mismatch)$/)).toBeVisible()
+  })
+
   test('focusing a price without changing it is not an edit', async ({ page, isMobile }) => {
     test.skip(!!isMobile, 'inline prices are desktop only')
     await mockVerifiedReceipt(page)

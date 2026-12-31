@@ -1,7 +1,8 @@
 import { useMemo, useState } from 'react'
 import { ChevronDown } from 'lucide-react'
 import { catColor, catIcon, cn, fmt } from '../lib/utils'
-import { groupByCategory, lineTotal } from '../lib/receiptBreakdown'
+import { groupByCategory, grossTotal, lineTotal } from '../lib/receiptBreakdown'
+import { savingsInItems } from '../lib/receiptTotals'
 import type { Category, LineItem } from '../types'
 
 interface ReceiptBreakdownProps {
@@ -23,8 +24,8 @@ export function ReceiptBreakdown({ items, tax, discounts, total, categories }: R
 
   const allOpen  = groups.every(g => open.has(g.category))
   const subtotal = groups.reduce((sum, g) => sum + g.amount, 0)
-  // Savings can also have been entered as an item; don't list them twice
-  const showDiscounts = discounts > 0 && total != null && Math.abs(subtotal + tax - total) > 0.02
+  const itemDiscounts = items.reduce((sum, i) => sum + (i.discount ?? 0), 0)
+  const showDiscounts = discounts > 0 && !savingsInItems({ subtotal, tax, discounts, total })
 
   function toggle(category: string) {
     setOpen(prev => {
@@ -90,7 +91,12 @@ export function ReceiptBreakdown({ items, tax, discounts, total, categories }: R
                           <span className="text-xs text-gray-400 font-mono ml-1">×{item.quantity}</span>
                         )}
                       </span>
-                      <span className="font-mono tabular-nums shrink-0">{fmt(lineTotal(item))}</span>
+                      <span className="font-mono tabular-nums shrink-0">
+                        {!!item.discount && (
+                          <s className="text-xs text-gray-400 mr-1.5"><span className="sr-only">was </span>{fmt(grossTotal(item))}</s>
+                        )}
+                        {fmt(lineTotal(item))}
+                      </span>
                     </li>
                   ))}
                 </ul>
@@ -102,14 +108,14 @@ export function ReceiptBreakdown({ items, tax, discounts, total, categories }: R
 
       <dl className="mt-3 pr-[1.625rem] space-y-1.5 text-sm text-gray-500">
         <div className="flex justify-between">
-          <dt>Items</dt><dd className="font-mono tabular-nums">{fmt(subtotal)}</dd>
+          <dt>Items{itemDiscounts > 0 && <span className="text-xs text-gray-400 ml-1.5">after {fmt(itemDiscounts)} in discounts</span>}</dt><dd className="font-mono tabular-nums">{fmt(subtotal)}</dd>
         </div>
         <div className="flex justify-between">
           <dt>Tax</dt><dd className="font-mono tabular-nums">{fmt(tax)}</dd>
         </div>
         {showDiscounts && (
           <div className="flex justify-between">
-            <dt>Savings</dt><dd className="font-mono tabular-nums">−{fmt(discounts)}</dd>
+            <dt>Other savings</dt><dd className="font-mono tabular-nums">−{fmt(discounts)}</dd>
           </div>
         )}
         <div className="flex justify-between font-semibold text-gray-900">

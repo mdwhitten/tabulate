@@ -503,3 +503,24 @@ class TestAverages:
             (d.year, d.month) for d in reversed(starts[:6])
         ]
         assert all(m["total"] == 10.00 for m in months)
+
+
+@pytest.mark.asyncio
+async def test_item_discounts_are_taken_off_their_category(db, app):
+    """Categories, items and the counted share of a receipt all use what was paid."""
+    await add_category(db)
+    today = date.today()
+    rid = await insert_receipt(db, receipt_date=today.isoformat(), total=12.00)
+    produce = await insert_item(db, rid, price=5.00, quantity=2, category="Produce")
+    await insert_item(db, rid, price=6.00, category="Software")
+    await db.execute("UPDATE line_items SET discount = 4 WHERE id = ?", (produce,))
+    await db.commit()
+
+    monthly = await get(app, "/monthly")
+    assert monthly["months"][-1]["by_category"]["Produce"] == 6.00
+    assert monthly["lifetime_avg"]["Produce"] == 6.00
+    path = f"/monthly/{today.year}/{today.month}"
+    assert (await get(app, path))["breakdown"][0]["total"] == 6.00
+    items = await get(app, f"{path}/items", category="Produce")
+    assert (items[0]["price"], items[0]["quantity"], items[0]["discount"]) == (5.00, 2, 4.00)
+    assert (await get(app, "/summary"))["month_total"] == 6.00   # half of 12.00

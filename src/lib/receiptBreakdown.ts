@@ -10,8 +10,16 @@ export interface CategoryGroup {
   barPct:   number
 }
 
-export function lineTotal(item: LineItem): number {
+type Amounts = Pick<LineItem, 'price' | 'quantity' | 'discount'>
+
+/** The line's price as printed, before its discount. */
+export function grossTotal(item: Amounts): number {
   return item.price * item.quantity
+}
+
+/** What was paid for the line. */
+export function lineTotal(item: Amounts): number {
+  return grossTotal(item) - (item.discount ?? 0)
 }
 
 /** Group a receipt's items by category, biggest first, keeping receipt order within each. */
