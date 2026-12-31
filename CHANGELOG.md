@@ -5,6 +5,21 @@ All notable changes to Tabulate will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [2.7.0] - 2026-12-31
+
+### Added
+- **Discounts belong to their item.** A discount or coupon printed for one item is now read as part of that item, instead of being added to one savings figure for the whole receipt. The item shows its printed price, the discount and what was paid, and the discount can be added or corrected while editing. Categories in Trends and YNAB use what was paid. Receipts scanned before this version keep their single savings figure.
+- **Tax and other savings can be checked and corrected.** While a receipt is being edited, the items, tax, savings that aren't tied to one item, and total are listed below the items. Tax and other savings can be edited.
+
+### Changed
+- Hidden categories in Settings are now picked from a dropdown with checkboxes, instead of a switch for every category.
+- The "Total Balanced" bar no longer shows on an approved receipt unless it is being edited. A mismatch still shows.
+- While editing, the balance check always shows what the receipt adds up to, also when it was approved with a difference.
+
+### Fixed
+- Saving a draft that didn't add up marked it as balanced.
+- "Add item" did nothing on a phone.
+
 ## [2.6.0] - 2026-12-30
 
 ### Added

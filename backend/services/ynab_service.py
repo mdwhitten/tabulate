@@ -17,7 +17,7 @@ Design:
     so it is deleted and recreated.
   - Amounts use `receipt.total` (the real card charge). When a receipt spans more
     than one mapped YNAB category the transaction is split; the remainder between
-    the line-item sum and the total (tax − discounts) lands in the default category.
+    the line-item sum and the total (tax − receipt-wide savings) lands in the default category.
 
 Uses the official `ynab` SDK, which is synchronous — calls run in worker threads
 via asyncio.to_thread. All amounts are integer *milliunits* ($1.00 == 1000),
@@ -297,12 +297,15 @@ def build_transaction_payload(
 ) -> dict:
     """Build a YNAB SaveTransaction payload from a receipt.
 
-    Groups line items by their mapped YNAB category (unmapped → default),
+    Groups line items (net of their own discounts) by their mapped YNAB category (unmapped → default),
     distributes the tax/discount/reconciliation remainder proportionally across
     those categories so the parts sum exactly to the real charged total, and
     produces either a single transaction or a split (subtransactions).
     """
-    item_total = round(sum((li["price"] or 0) * (li.get("quantity") or 1) for li in line_items), 2)
+    def net(li: dict) -> float:
+        return (li["price"] or 0) * (li.get("quantity") or 1) - (li.get("discount") or 0)
+
+    item_total = round(sum(net(li) for li in line_items), 2)
     total_dollars = receipt.get("total")
     if total_dollars is None:
         total_dollars = item_total
@@ -311,15 +314,14 @@ def build_transaction_payload(
     # Sum dollars per resulting YNAB category.
     group_dollars: dict[str, float] = {}
     for li in line_items:
-        line_total = (li["price"] or 0) * (li.get("quantity") or 1)
         ycat = name_to_ynab.get(li.get("category")) or default_category_id
-        group_dollars[ycat] = group_dollars.get(ycat, 0.0) + line_total
+        group_dollars[ycat] = group_dollars.get(ycat, 0.0) + net(li)
 
     group_mu: dict[str, int] = {
         ycat: _to_milliunits(round(d, 2)) for ycat, d in group_dollars.items()
     }
 
-    # Distribute the remainder (tax − discounts − rounding) proportionally across the
+    # Distribute the remainder (tax − receipt-wide savings − rounding) proportionally across the
     # categories by each category's line-item share, so tax and reconciliation amounts
     # land with the goods they belong to rather than all in the default category. With
     # a single category the whole remainder folds into it. Uses the largest-remainder
@@ -437,7 +439,7 @@ async def sync_receipt(db: aiosqlite.Connection, receipt_id: int) -> dict:
         return {"status": "skipped", "reason": "Receipt has no date"}
 
     async with db.execute(
-        "SELECT category, price, quantity FROM line_items WHERE receipt_id = ?",
+        "SELECT category, price, quantity, discount FROM line_items WHERE receipt_id = ?",
         (receipt_id,),
     ) as cur:
         line_items = [dict(r) for r in await cur.fetchall()]

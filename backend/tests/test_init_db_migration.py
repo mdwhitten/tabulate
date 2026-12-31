@@ -180,3 +180,25 @@ async def test_init_db_adds_exclude_from_totals(tmp_path, monkeypatch):
             rows = dict(await cur.fetchall())
     assert rows["Software"] == 0
     assert set(rows.values()) == {0}
+
+
+@pytest.mark.asyncio
+async def test_init_db_adds_item_discount(tmp_path, monkeypatch):
+    """Items saved before per-item discounts get the column, with nothing taken off."""
+    from db import database
+
+    path = str(tmp_path / "old.db")
+    async with aiosqlite.connect(path) as old:
+        await old.executescript(database.SCHEMA.replace(next(
+            line for line in database.SCHEMA.splitlines(True) if line.startswith("    discount  ")), ""))
+        await old.execute("INSERT INTO receipts (id, store_name) VALUES (1, 'Mart')")
+        await old.execute("INSERT INTO line_items (receipt_id, raw_name, price) VALUES (1, 'MILK', 3)")
+        await old.commit()
+
+    monkeypatch.setattr(database, "DB_PATH", path)
+    await database.init_db()
+    await database.init_db()
+
+    async with aiosqlite.connect(path) as conn:
+        async with conn.execute("SELECT price, discount FROM line_items") as cur:
+            assert await cur.fetchall() == [(3.0, 0.0)]

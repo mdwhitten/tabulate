@@ -4,7 +4,7 @@ AI-first receipt extraction.
 One Claude call reads the receipt image(s) at high resolution and returns
 store, date, totals and line items — each item already assigned to one of the
 user's categories — as schema-constrained JSON. Totals are then reconciled in
-code (items + tax − discounts == total, item count == printed count); on a
+code (items net of their discounts + tax − savings == total, item count == printed count); on a
 mismatch Claude gets one follow-up turn naming the discrepancy.
 
 Tall receipts are split into several vertical segments, cut in the blank gaps
@@ -155,9 +155,10 @@ def build_schema(categories: list[str]) -> dict:
             "quantity": {"type": "number"},
             "price": {"type": "number"},
             "line_total": {"type": "number"},
+            "discount": {"type": "number"},
             "category": {"type": "string", "enum": list(categories)},
         },
-        "required": ["name", "display_name", "quantity", "price", "line_total", "category"],
+        "required": ["name", "display_name", "quantity", "price", "line_total", "discount", "category"],
         "additionalProperties": False,
     }
     return {
@@ -204,24 +205,32 @@ def build_prompt(n_segments: int, categories: list[str], text_hint: Optional[str
 Items — one entry per purchased product line, in printed order. If the same product is printed on several lines, output each line.
 - name: the product text exactly as printed, in capitals, without leading product codes / SKU / PLU numbers and without trailing tax flags (e.g. "FA", "NB", "F", "T"). Keep abbreviations as printed; this is a lookup key.
 - display_name: a readable, title-case name with obvious abbreviations expanded.
-- line_total: the amount charged for the line (the rightmost price).
+- line_total: the printed price of the line (the rightmost price), before any discount printed on a line of its own.
+- discount: the amount (positive) taken off this item by discount, coupon or savings lines that belong to it, or 0. Such a line usually follows the item directly or refers to it by name or product number (e.g. "/1234567   4.00-" under or after product 1234567).
 - quantity: the unit count when one is printed (e.g. "2 @ 3.00"), otherwise 1. Items sold by weight have quantity 1.
 - price: the unit price, so price × quantity = line_total.
 - Lines printed under an item that give its weight, unit rate or multi-buy detail (e.g. "1.54 lb x 1.89/lb", "2 Ea. @ 1/3.88") belong to the item above; they are not separate items.
-- Discounts, coupons and savings are not items: add their amounts (as positive numbers) to `discounts`.
+- Discounts, coupons and savings are never items of their own.
 - category: the best fit from: {", ".join(categories)}. Use "Other" only when nothing fits.
 
 Totals:
 - subtotal: the printed subtotal before tax, or null.
 - tax: total sales tax charged (the sum of the tax amounts, e.g. a "Taxable @8.25%  1.14" line means 1.14); 0 when the receipt shows no tax.
+- discounts: savings (positive) that apply to the whole receipt or can't be matched to one item, e.g. "$10 off $50", or 0. Don't repeat amounts already given as an item's discount, and ignore a printed summary of them ("YOU SAVED 12.00").
+- When the printed prices already have a saving taken off and the receipt only mentions how much it was, count it nowhere.
 - total: the final amount charged ("TOTAL", "AMOUNT DUE", "BALANCE DUE"), not amounts tendered or change given.
 - printed_item_count: the number of items printed on the receipt (e.g. "76 ITEMS"), or null.
 - receipt_date: YYYY-MM-DD, or null. store_name: the store or chain name, or null.
 
-Before answering, check that the line totals add up to the subtotal (total − tax + discounts) and that the item count matches the printed count. If they don't, look again for missed lines, duplicated lines and misread digits.{hint}"""
+Before answering, check that the line totals minus the item discounts add up to total − tax + discounts, and that the item count matches the printed count. If they don't, look again for missed lines, duplicated lines and misread digits.{hint}"""
 
 
 # ── Reconciliation ────────────────────────────────────────────────────────────
+
+def _amount_off(value) -> float:
+    """A discount as a positive number, whichever sign it was returned with."""
+    return abs(float(value or 0))
+
 
 def find_discrepancies(data: dict) -> list[str]:
     """Return human-readable problems with an extraction (empty if consistent)."""
@@ -230,17 +239,18 @@ def find_discrepancies(data: dict) -> list[str]:
     if not items:
         return ["No line items were returned."]
 
-    items_sum = round(sum(float(i.get("line_total") or 0) for i in items), 2)
+    items_sum = round(sum(
+        float(i.get("line_total") or 0) - _amount_off(i.get("discount")) for i in items), 2)
     total = data.get("total")
     tax = float(data.get("tax") or 0)
-    discounts = float(data.get("discounts") or 0)
+    discounts = _amount_off(data.get("discounts"))
     if total is None:
         problems.append("No total was returned.")
     else:
         expected = round(float(total) - tax + discounts, 2)
         if abs(items_sum - expected) > TOTAL_TOLERANCE:
             problems.append(
-                f"The line totals sum to {items_sum:.2f}, but total {float(total):.2f} − tax "
+                f"The line totals minus item discounts sum to {items_sum:.2f}, but total {float(total):.2f} − tax "
                 f"{tax:.2f} + discounts {discounts:.2f} = {expected:.2f} "
                 f"(difference {items_sum - expected:+.2f})."
             )
@@ -262,7 +272,7 @@ def _to_parsed(data: dict, text_hint: Optional[str]) -> ParsedReceipt:
     result.receipt_date = data.get("receipt_date") or None
     result.subtotal = data.get("subtotal")
     result.tax = data.get("tax")
-    result.discounts = float(data.get("discounts") or 0)
+    result.discounts = _amount_off(data.get("discounts"))
     result.total = data.get("total")
 
     for item in data.get("items") or []:
@@ -279,11 +289,17 @@ def _to_parsed(data: dict, text_hint: Optional[str]) -> ParsedReceipt:
         # line_total is what was charged; trust it over a mis-multiplied unit price.
         if abs(round(price * qty, 2) - round(line_total, 2)) > TOTAL_TOLERANCE:
             price = round(line_total / qty, 4)
+        discount = _amount_off(item.get("discount"))
+        if discount > line_total:
+            # More than the item cost: it can't be this item's alone
+            result.discounts = round(result.discounts + discount, 2)
+            discount = 0.0
         result.raw_items.append({
             "raw_name": name.upper(),
             "clean_name": str(item.get("display_name") or "").strip() or name.title(),
             "price": price,
             "quantity": qty,
+            "discount": discount,
             "category": item.get("category"),
         })
     return result

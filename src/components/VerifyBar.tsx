@@ -1,7 +1,7 @@
-import { useState } from 'react'
 import { CheckCircle, AlertTriangle, AlertCircle, Plus, Minus } from 'lucide-react'
 import { cn } from '../lib/utils'
 import { fmt } from '../lib/utils'
+import { MoneyInput } from './MoneyInput'
 
 type Status = 'balanced' | 'warn' | 'fail'
 
@@ -43,17 +43,6 @@ const config: Record<Status, {
 export function VerifyBar({ status, title, detail, onTotalChange, total, onAddDifference, difference }: VerifyBarProps) {
   const { border, bg, icon } = config[status]
 
-  // Text being typed; null when not focused, so the field then shows the actual
-  // total. Reformatting mid-typing would turn "300" into "3.00" at the first digit.
-  const [draft, setDraft] = useState<string | null>(null)
-  const totalText = total != null ? total.toFixed(2) : ''
-
-  function handleTotalInput(text: string) {
-    setDraft(text)
-    const v = Math.round(parseFloat(text.replace(/,/g, '')) * 100) / 100
-    if (v > 0) onTotalChange?.(v)
-  }
-
   return (
     <div className={cn(
       'flex flex-wrap items-center gap-3 rounded-xl px-4 py-3 border-l-4 shadow-sm mb-2',
@@ -78,20 +67,7 @@ export function VerifyBar({ status, title, detail, onTotalChange, total, onAddDi
           <span className="text-xs text-gray-500 whitespace-nowrap">
             {status === 'fail' ? 'Enter total:' : 'Receipt total:'}
           </span>
-          <span className="flex items-center border border-gray-200 rounded-lg overflow-hidden bg-white shadow-sm focus-within:border-blue-400">
-            <span className="px-2 py-1.5 bg-gray-50 border-r border-gray-200 text-sm font-mono text-gray-400">$</span>
-            <input
-              type="text"
-              inputMode="decimal"
-              value={draft ?? totalText}
-              onFocus={e => { setDraft(totalText); e.target.select() }}
-              onChange={e => handleTotalInput(e.target.value)}
-              onBlur={() => setDraft(null)}
-              onKeyDown={e => { if (e.key === 'Enter') e.currentTarget.blur() }}
-              className="w-20 px-2 py-1.5 text-sm font-mono text-right outline-none"
-              placeholder="0.00"
-            />
-          </span>
+          <MoneyInput value={total ?? null} onChange={onTotalChange} allowZero={false} />
         </label>
       )}
     </div>

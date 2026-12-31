@@ -64,18 +64,19 @@ def print_items(parsed) -> None:
             f"{item['quantity']:g}",
             f"{item['price']:.2f}",
             f"{item['price'] * item['quantity']:.2f}",
+            f"{item.get('discount', 0):.2f}",
             item.get("category") or "",
         )
         for item in parsed.raw_items
     ]
-    headers = ("name", "qty", "price", "line", "category")
+    headers = ("name", "qty", "price", "line", "discount", "category")
     name_w = min(36, max([len(headers[0])] + [len(r[0]) for r in rows]))
     widths = [name_w] + [max(len(h), *(len(r[i]) for r in rows)) for i, h in enumerate(headers) if i]
-    print("  " + "  ".join(h.ljust(w) if i in (0, 4) else h.rjust(w)
+    print("  " + "  ".join(h.ljust(w) if i in (0, 5) else h.rjust(w)
                            for i, (h, w) in enumerate(zip(headers, widths))))
     for r in rows:
         cells = [r[0][:name_w].ljust(name_w), r[1].rjust(widths[1]), r[2].rjust(widths[2]),
-                 r[3].rjust(widths[3]), r[4]]
+                 r[3].rjust(widths[3]), r[4].rjust(widths[4]), r[5]]
         print("  " + "  ".join(cells))
 
 
@@ -105,7 +106,7 @@ async def run_once(n: int, args, image: bytes, pdf_text, categories) -> bool:
     print(f"items           {items}")
     print(f"subtotal        {fmt_money(parsed.subtotal)}   (sum of extracted items)")
     print(f"tax             {fmt_money(parsed.tax)}")
-    print(f"discounts       {fmt_money(parsed.discounts)}")
+    print(f"savings         {fmt_money(parsed.discounts)}   (not tied to an item)")
     print(f"total           {fmt_money(parsed.total)}")
     print(f"verify_total    {'OK' if verified else 'MISMATCH'} — {verify_msg}")
     print(f"re-check turn   {'yes' if rechecked else 'no'}")

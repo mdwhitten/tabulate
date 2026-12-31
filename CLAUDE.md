@@ -83,6 +83,8 @@ Each hooks file exports a `*Keys` object (e.g. `receiptKeys`, `categoryKeys`) us
 | `ProcessingResult` | `receipt_id`, `verification_message`, `items[]`, `thumbnail_path` |
 | `Receipt` | `id`, `status`, `items[]`, `thumbnail_path`, `processing_error` — NO `verification_message` |
 | `ReceiptSummary` | `id`, `item_count` — NO `items[]` |
+| `LineItem` | `price` is the unit price as printed, `discount` is taken off the whole line: paid = `price * quantity - discount` (`lineTotal()` in `src/lib/receiptBreakdown.ts`) |
+| `Receipt.discounts` | Savings NOT tied to one item (e.g. "$10 off $50"); shown as "Other savings" |
 | `SaveReceiptBody` | `items[]`, `status`, `store_name?` |
 | `Category` | `is_disabled` (not offered in the picker / to the AI, not in trends), `exclude_from_totals` (a "hidden category" in Settings: still usable, but left out of every total, average and trend) |
 | `TrendsResponse` | `months[]`, `categories[]`, `lifetime_avg` (by category) — none include excluded categories |
@@ -134,7 +136,7 @@ Do not push if any tests fail or TypeScript has errors. Fix the issue first.
 - Frontend changes require `docker compose build nginx && docker compose up nginx` to rebuild
 - Dev frontend changes are instant via Vite HMR at `localhost:5173`
 - SQLite `PRAGMA foreign_keys = ON` is set in `get_db()` — required for ON DELETE CASCADE
-- AI-first extraction: `services/receipt_ai.extract_receipt_with_ai()` splits tall receipts into overlapping segments, asks Claude for JSON (store, date, totals, items + category), reconciles totals in code and makes one corrective follow-up turn on a mismatch; it returns `None` (→ Tesseract `parse_receipt_text()` fallback) when there is no key or the call fails
+- AI-first extraction: `services/receipt_ai.extract_receipt_with_ai()` splits tall receipts into overlapping segments, asks Claude for JSON (store, date, totals, items + category; a discount printed for an item goes on that item, others into `discounts`), reconciles totals in code and makes one corrective follow-up turn on a mismatch; it returns `None` (→ Tesseract `parse_receipt_text()` fallback) when there is no key or the call fails
 - Claude calls: read text blocks by `.type == "text"` (thinking blocks can come first), never send `temperature`/`top_p`/`top_k`
 - Processing uses the full-resolution image; stored copies are width-capped by `downscale_for_storage()`
 - `python backend/scripts/eval_receipt.py receipt.pdf --expect-total 228.21 --expect-items 76` evaluates the real extraction on a file (needs `ANTHROPIC_API_KEY`; billed)

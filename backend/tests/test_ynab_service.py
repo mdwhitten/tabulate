@@ -120,6 +120,14 @@ class TestBuildPayload:
         assert p["amount"] == -10000
         assert p["category_id"] == "ycat-prod"
 
+    def test_item_discount_lowers_only_its_own_category(self):
+        items = [{"category": "Produce", "price": 5.00, "quantity": 2, "discount": 4.00},
+                 {"category": "Household", "price": 6.00, "quantity": 1, "discount": 0}]
+        payload = build_transaction_payload(
+            self._receipt(12.00), items, "acct", "def", {"Produce": "yp", "Household": "yh"})
+        amounts = {s["category_id"]: s["amount"] for s in payload["subtransactions"]}
+        assert amounts == {"yp": -6000, "yh": -6000}
+
     def test_total_falls_back_to_item_sum(self):
         items = [{"category": "Snacks", "price": 4.25, "quantity": 1}]
         r = {"id": 2, "store_name": "S", "receipt_date": "2026-07-01", "total": None}

@@ -50,6 +50,26 @@ def ai_parsed() -> ParsedReceipt:
     return p
 
 
+@pytest.mark.asyncio
+@patch("services.categorize_service._call_claude", new_callable=AsyncMock)
+@patch("routers.receipts.extract_receipt_with_ai", new_callable=AsyncMock)
+async def test_item_discounts_are_stored_with_their_item(mock_ai, mock_cat_claude, db, app):
+    parsed = ai_parsed()
+    parsed.raw_items[1]["discount"] = 1.50
+    parsed.total = 4.99
+    mock_ai.return_value = parsed
+
+    async with client_for(app) as client:
+        resp = await client.post(
+            "/api/receipts/upload", files={"file": ("r.jpg", make_jpeg(400, 500), "image/jpeg")})
+        assert resp.status_code == 200, resp.text
+        stored = (await client.get(f"/api/receipts/{resp.json()['receipt_id']}")).json()
+    assert resp.json()["total_verified"] is True
+    for items in (resp.json()["items"], stored["items"]):
+        assert [(i["raw_name"], i["price"], i["discount"]) for i in items] == [
+            ("BANANAS", 1.99, 0), ("MILK GAL", 2.00, 1.50)]
+
+
 @pytest.fixture
 def image_dir(tmp_path):
     return tmp_path / "images"

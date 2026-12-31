@@ -19,12 +19,12 @@ import os
 import uuid
 import shutil
 from datetime import datetime
-from typing import Optional
+from typing import Annotated, Optional
 
 import aiosqlite
 from fastapi import APIRouter, File, UploadFile, Depends, HTTPException, Form, Request
 from fastapi.responses import FileResponse, StreamingResponse
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 
 from db.database import get_db
 from models.schemas import (
@@ -440,7 +440,7 @@ async def _run_pipeline(
     raw_items = [
         {"id": i, "raw_name": item["raw_name"], "clean_name": item["clean_name"],
          "price": item["price"], "quantity": item["quantity"],
-         "category": item.get("category")}
+         "discount": item.get("discount", 0), "category": item.get("category")}
         for i, item in enumerate(parsed.raw_items)
     ]
     categorized, categorization_failed = await categorize_items(raw_items, store, db)
@@ -468,11 +468,11 @@ async def _run_pipeline(
         for item in categorized:
             cur2 = await db.execute(
                 """INSERT INTO line_items
-                   (receipt_id, raw_name, clean_name, price, quantity,
+                   (receipt_id, raw_name, clean_name, price, quantity, discount,
                     category, category_source, ai_confidence)
-                   VALUES (?, ?, ?, ?, ?, ?, ?, ?)""",
+                   VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)""",
                 (receipt_id, item["raw_name"], item.get("clean_name"), item["price"], item.get("quantity", 1),
-                 item["category"], item["category_source"], item.get("ai_confidence")),
+                 item.get("discount", 0), item["category"], item["category_source"], item.get("ai_confidence")),
             )
             line_items.append(LineItem(
                 id=cur2.lastrowid,
@@ -481,6 +481,7 @@ async def _run_pipeline(
                 clean_name=item.get("clean_name"),
                 price=item["price"],
                 quantity=item.get("quantity", 1),
+                discount=item.get("discount", 0),
                 category=item["category"],
                 category_source=item["category_source"],
                 ai_confidence=item.get("ai_confidence"),
@@ -823,6 +824,9 @@ async def check_duplicates(
 
 # ── Save (finalize after review) ──────────────────────────────────────────────
 
+NonNegative = Annotated[float, Field(ge=0, allow_inf_nan=False)]
+
+
 class NewLineItem(BaseModel):
     name: str
     price: float
@@ -831,8 +835,11 @@ class NewLineItem(BaseModel):
 class SaveReceiptBody(BaseModel):
     corrections: dict = {}            # {str(item_id): new_category}
     price_corrections: dict = {}      # {str(item_id): new_price_float}
+    discount_corrections: dict[int, NonNegative] = {}  # {item_id: amount off the whole line}
     name_corrections: dict = {}       # {str(item_id): new_name}
     manual_total: Optional[float] = None  # user-entered total when OCR missed it
+    tax: Optional[NonNegative] = None        # corrected tax; None = unchanged
+    discounts: Optional[NonNegative] = None  # corrected savings not tied to an item; None = unchanged
     receipt_date: Optional[str] = None    # user-confirmed or manually entered date (YYYY-MM-DD)
     store_name: Optional[str] = None      # user-edited store name
     new_items: list[NewLineItem] = []     # items added by user
@@ -847,7 +854,7 @@ async def _totals_match(db: aiosqlite.Connection, receipt_id: int) -> bool:
     """
     async with db.execute(
         """SELECT r.total, COALESCE(r.tax, 0) AS tax, COALESCE(r.discounts, 0) AS discounts,
-                  (SELECT COALESCE(SUM(price * quantity), 0) FROM line_items WHERE receipt_id = r.id) AS items
+                  (SELECT COALESCE(SUM(price * quantity - discount), 0) FROM line_items WHERE receipt_id = r.id) AS items
            FROM receipts r WHERE r.id = ?""",
         (receipt_id,),
     ) as cur:
@@ -894,12 +901,17 @@ async def save_receipt(
             raise HTTPException(status_code=404, detail="Receipt not found")
     _ensure_processed(row["status"])
 
-    # Changing amounts on an approved receipt can break (or fix) its balance
+    # Approving accepts the total as it is. Until then, and when amounts are changed
+    # afterwards, the receipt counts as balanced only if it adds up.
     was_verified = row["status"] == "verified"
     recheck_total = was_verified and bool(
-        body.price_corrections or body.new_items or body.deleted_item_ids
+        body.price_corrections or body.discount_corrections or body.new_items or body.deleted_item_ids
+        or body.tax is not None or body.discounts is not None
         or (body.manual_total is not None and round(body.manual_total, 2) != row["total"])
     )
+    if not was_verified and not body.approve:
+        async with db.execute("SELECT 1 FROM line_items WHERE receipt_id = ? LIMIT 1", (receipt_id,)) as cur:
+            recheck_total = await cur.fetchone() is not None
 
     # On approve, ensure a date exists (either from body or already in DB)
     if body.approve:
@@ -967,6 +979,16 @@ async def save_receipt(
                 )
         except (ValueError, TypeError):
             pass
+
+    for item_id, discount in body.discount_corrections.items():
+        await db.execute(
+            "UPDATE line_items SET discount = ? WHERE id = ? AND receipt_id = ?",
+            (round(discount, 2), item_id, receipt_id),
+        )
+    for column, amount in (("tax", body.tax), ("discounts", body.discounts)):
+        if amount is not None:
+            await db.execute(
+                f"UPDATE receipts SET {column} = ? WHERE id = ?", (round(amount, 2), receipt_id))
 
     new_status = "verified" if body.approve else None
 
@@ -1219,7 +1241,7 @@ async def get_receipt(
             LineItem(
                 id=i["id"], receipt_id=i["receipt_id"],
                 raw_name=i["raw_name"], clean_name=i["clean_name"],
-                price=i["price"], quantity=i["quantity"],
+                price=i["price"], quantity=i["quantity"], discount=i["discount"],
                 category=i["category"], category_source=i["category_source"],
                 ai_confidence=i["ai_confidence"], corrected=bool(i["corrected"])
             ) for i in items

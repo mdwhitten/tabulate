@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest'
-import { totalsGap } from './receiptTotals'
+import { savingsInItems, totalsGap } from './receiptTotals'
 
 describe('totalsGap', () => {
   it('is 0 when items and tax add up to the total', () => {
@@ -17,5 +17,15 @@ describe('totalsGap', () => {
     expect(totalsGap({ subtotal: 20, tax: 0, discounts: 5, total: 15 })).toBe(0)
     expect(totalsGap({ subtotal: 15, tax: 0, discounts: 5, total: 15 })).toBe(0)
     expect(totalsGap({ subtotal: 22, tax: 0, discounts: 5, total: 15 })).toBe(-2)
+  })
+})
+
+describe('savingsInItems', () => {
+  it('is true only when the receipt adds up without its savings', () => {
+    expect(savingsInItems({ subtotal: 15, tax: 0, discounts: 5, total: 15 })).toBe(true)
+    expect(savingsInItems({ subtotal: 20, tax: 0, discounts: 5, total: 15 })).toBe(false)
+    expect(savingsInItems({ subtotal: 22, tax: 0, discounts: 5, total: 15 })).toBe(false)
+    expect(savingsInItems({ subtotal: 15, tax: 0, discounts: 0, total: 15 })).toBe(false)
+    expect(savingsInItems({ subtotal: 15, tax: 0, discounts: 5, total: null })).toBe(false)
   })
 })

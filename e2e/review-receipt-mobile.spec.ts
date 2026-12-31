@@ -126,4 +126,22 @@ test.describe('Review Receipt — Mobile Edit Flow', () => {
     expect(captured.body!.receipt_date).toBe('2026-03-01')
     expect(captured.body!.approve).toBe(false)
   })
+
+  test('adding an item on mobile', async ({ page }) => {
+    const captured = await mockVerifiedReceipt(page)
+    await page.goto('/receipts/1')
+    await page.locator('button:visible >> svg.lucide-pencil').first().click()
+    await page.getByRole('button', { name: 'Add item' }).locator('visible=true').click()
+
+    await expect(page.getByRole('heading', { name: 'Add Item' })).toBeVisible()
+    await page.getByLabel('Item name').fill('Bag')
+    await page.getByLabel('Item price').fill('0.10')
+    await page.getByRole('button', { name: 'Done' }).click()
+    await expect(page.getByText('Bag', { exact: true }).locator('visible=true')).toBeVisible()
+
+    const saveResponse = page.waitForResponse(resp => /\/api\/receipts\/\d+\/save/.test(resp.url()))
+    await page.getByRole('button', { name: /^Save$/i }).click()
+    await saveResponse
+    expect(captured.body!.new_items).toEqual([{ name: 'Bag', price: 0.1, category: 'Other' }])
+  })
 })

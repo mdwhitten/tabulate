@@ -212,7 +212,7 @@ class ParsedReceipt:
         self.tax: Optional[float] = None
         self.discounts: float = 0.0
         self.total: Optional[float] = None
-        self.raw_items: list[dict] = []   # [{name, price, quantity}]
+        self.raw_items: list[dict] = []   # [{name, price, quantity, discount?}]
         self.raw_text: str = ""
         # Set by the Claude path: reconciliation problems left after the re-check.
         self.unresolved_problems: list[str] = []
@@ -358,7 +358,8 @@ def verify_total(parsed: ParsedReceipt) -> tuple[bool, str]:
     if parsed.total is None:
         return False, "Could not find a total on the receipt."
 
-    items_sum = round(sum(i['price'] * i['quantity'] for i in parsed.raw_items), 2)
+    items_sum = round(sum(
+        i['price'] * i['quantity'] - i.get('discount', 0) for i in parsed.raw_items), 2)
     if not items_sum:
         return False, "No line items found to verify against."
 

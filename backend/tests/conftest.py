@@ -70,6 +70,7 @@ CREATE TABLE line_items (
     clean_name      TEXT,
     price           REAL NOT NULL,
     quantity        REAL DEFAULT 1,
+    discount        REAL NOT NULL DEFAULT 0,
     category        TEXT,
     category_source TEXT DEFAULT 'ai',
     ai_confidence   REAL,

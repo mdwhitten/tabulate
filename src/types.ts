@@ -17,6 +17,8 @@ export interface LineItem {
   category_source: 'learned' | 'manual' | 'ai'
   price: number
   quantity: number
+  /** Taken off the whole line, positive. `price` stays as printed. */
+  discount?: number
   receipt_id: number
 }
 
@@ -36,7 +38,7 @@ export interface Receipt {
   status: ReceiptStatus
   total: number | null
   tax: number | null
-  /** Savings printed on the receipt, not part of `items`. */
+  /** Savings on the receipt that aren't tied to one of `items`. */
   discounts?: number | null
   total_verified: boolean
   verification_message: string | null
@@ -81,6 +83,8 @@ export interface CategoryItemDetail {
   raw_name: string
   price: number
   quantity: number
+  /** Taken off the whole line, positive. `price` stays as printed. */
+  discount?: number
   store_name: string | null
   receipt_date: string | null
 }
@@ -104,8 +108,12 @@ export interface NewLineItemBody {
 export interface SaveReceiptBody {
   corrections: Record<string, string>
   price_corrections: Record<string, number>
+  discount_corrections: Record<string, number>
   name_corrections: Record<string, string>
   manual_total: number | null
+  /** Corrected amounts; null = unchanged */
+  tax: number | null
+  discounts: number | null
   receipt_date: string | null
   store_name: string | null
   new_items: NewLineItemBody[]

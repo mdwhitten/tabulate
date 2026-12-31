@@ -45,6 +45,19 @@ function makeState(receipt?: Receipt): ReviewState {
 // ── reviewReducer ────────────────────────────────────────────────────────────
 
 describe('reviewReducer', () => {
+  it('SET_DISCOUNT records the discount and keeps the printed price', () => {
+    const next = reviewReducer(makeState(), { type: 'SET_DISCOUNT', itemId: 1, discount: 1.5 })
+    expect(next.discountCorrections).toEqual({ 1: 1.5 })
+    expect(next.items[0]).toMatchObject({ price: 3.99, discount: 1.5 })
+  })
+
+  it('RESET takes tax and savings from the receipt', () => {
+    let state = reviewReducer(makeState(), { type: 'SET_TAX', tax: 9 })
+    state = reviewReducer(state, { type: 'SET_DISCOUNTS', discounts: 9 })
+    state = reviewReducer(state, { type: 'RESET', receipt: makeReceipt({ tax: null, discounts: 2 }) })
+    expect(state).toMatchObject({ tax: 0, discounts: 2 })
+  })
+
   describe('SET_CATEGORY', () => {
     it('records a category correction', () => {
       const state = makeState()
@@ -237,6 +250,15 @@ describe('isDirty', () => {
       expect(isDirty(state, [], 'Costco', '2026-02-20', receipt)).toBe(true)
       state = reviewReducer(state, { type: 'SET_MANUAL_TOTAL', total: 50 })
       expect(isDirty(state, [], 'Costco', '2026-02-20', receipt)).toBe(false)
+    })
+
+    it.each([
+      ['item discount', { type: 'SET_DISCOUNT', itemId: 1, discount: 1 }],
+      ['tax',           { type: 'SET_TAX', tax: 4 }],
+      ['savings',       { type: 'SET_DISCOUNTS', discounts: 2 }],
+    ] as const)('is dirty when the %s is changed', (_name, action) => {
+      const state = reviewReducer(makeState(receipt), action)
+      expect(isDirty(state, [], 'Costco', '2026-02-20', receipt)).toBe(true)
     })
 
     it('treats an approved receipt the same way', () => {

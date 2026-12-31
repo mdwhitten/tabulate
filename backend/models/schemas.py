@@ -21,6 +21,7 @@ class LineItemBase(BaseModel):
     clean_name: Optional[str] = None
     price: float
     quantity: float = 1.0
+    discount: float = 0.0          # taken off the whole line; net = price * quantity - discount
     category: Optional[str] = None
     category_source: str = "ai"
     ai_confidence: Optional[float] = None
@@ -137,6 +138,7 @@ class CategoryItemDetail(BaseModel):
     raw_name: str
     price: float
     quantity: float
+    discount: float = 0.0
     store_name: Optional[str] = None
     receipt_date: Optional[str] = None
 

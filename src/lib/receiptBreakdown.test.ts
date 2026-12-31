@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest'
-import { groupByCategory } from './receiptBreakdown'
+import { groupByCategory, grossTotal, lineTotal } from './receiptBreakdown'
 import type { LineItem } from '../types'
 
 let id = 0
@@ -31,5 +31,19 @@ describe('groupByCategory', () => {
   it('keeps items without a category', () => {
     expect(groupByCategory([item('Mystery', null, 3)])[0].category).toBe('Uncategorized')
     expect(groupByCategory([])).toEqual([])
+  })
+})
+
+describe('lineTotal', () => {
+  it('is what was paid: quantity times price, less the discount', () => {
+    const it = { price: 5, quantity: 2, discount: 4 }
+    expect(lineTotal(it)).toBe(6)
+    expect(grossTotal(it)).toBe(10)
+    expect(lineTotal({ price: 5, quantity: 2 })).toBe(10)
+  })
+
+  it('is what categories add up', () => {
+    const [group] = groupByCategory([{ ...item('Pods', 'Household', 18), discount: 4 }])
+    expect(group.amount).toBe(14)
   })
 })

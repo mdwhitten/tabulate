@@ -23,7 +23,7 @@ from services.categorize_service import get_categories
 router = APIRouter()
 
 # What each verified receipt counts for, without its excluded categories.
-# r.total includes tax and discounts, which aren't stored per item, so a mixed
+# r.total includes tax and receipt-wide savings, which aren't stored per item, so a mixed
 # receipt keeps the share of its total that its remaining items make up. Receipts
 # made up entirely of excluded items are dropped, so they don't count as a trip.
 COUNTED_RECEIPTS = """
@@ -36,10 +36,10 @@ COUNTED_RECEIPTS = """
             COALESCE(SUM(c.exclude_from_totals), 0) AS n_excluded,
             CASE
                 WHEN COALESCE(SUM(c.exclude_from_totals), 0) = 0 THEN r.total
-                WHEN SUM(li.price * li.quantity) > 0 THEN
+                WHEN SUM(li.price * li.quantity - li.discount) > 0 THEN
                     r.total * MAX(0, SUM(CASE WHEN c.exclude_from_totals = 1 THEN 0
-                                              ELSE li.price * li.quantity END))
-                            / SUM(li.price * li.quantity)
+                                              ELSE li.price * li.quantity - li.discount END))
+                            / SUM(li.price * li.quantity - li.discount)
                 ELSE r.total
             END AS total
         FROM receipts r
@@ -69,7 +69,7 @@ async def _get_monthly_totals(db: aiosqlite.Connection, months: int = 6) -> list
             CAST(strftime('%Y', COALESCE(r.receipt_date, r.scanned_at)) AS INTEGER) AS year,
             CAST(strftime('%m', COALESCE(r.receipt_date, r.scanned_at)) AS INTEGER) AS month,
             li.category,
-            ROUND(SUM(li.price * li.quantity), 2) AS total
+            ROUND(SUM(li.price * li.quantity - li.discount), 2) AS total
         FROM line_items li
         JOIN receipts r ON r.id = li.receipt_id
         WHERE r.status = 'verified'
@@ -92,7 +92,7 @@ async def _get_lifetime_averages(db: aiosqlite.Connection) -> dict[str, float]:
         WITH spending AS (
             SELECT strftime('%Y-%m', COALESCE(r.receipt_date, r.scanned_at)) AS ym,
                    li.category,
-                   li.price * li.quantity AS amount
+                   li.price * li.quantity - li.discount AS amount
             FROM line_items li
             JOIN receipts r ON r.id = li.receipt_id
             WHERE r.status = 'verified' AND li.category IS NOT NULL
@@ -155,7 +155,7 @@ async def single_month(
         SELECT li.category,
                r.store_name,
                COUNT(li.id) as item_count,
-               ROUND(SUM(li.price * li.quantity), 2) AS total
+               ROUND(SUM(li.price * li.quantity - li.discount), 2) AS total
         FROM line_items li
         JOIN receipts r ON r.id = li.receipt_id
         LEFT JOIN categories c ON c.name = li.category
@@ -193,6 +193,7 @@ async def category_items(
             li.raw_name,
             li.price,
             li.quantity,
+            li.discount,
             r.store_name,
             COALESCE(r.receipt_date, r.scanned_at) AS receipt_date
         FROM line_items li
@@ -201,7 +202,7 @@ async def category_items(
           AND li.category = ?
           AND CAST(strftime('%Y', COALESCE(r.receipt_date, r.scanned_at)) AS INTEGER) = ?
           AND CAST(strftime('%m', COALESCE(r.receipt_date, r.scanned_at)) AS INTEGER) = ?
-        ORDER BY li.price * li.quantity DESC
+        ORDER BY li.price * li.quantity - li.discount DESC
         """,
         (category, year, month),
     ) as cur:

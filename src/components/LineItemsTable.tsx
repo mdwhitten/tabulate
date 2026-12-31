@@ -1,11 +1,13 @@
-import { useRef, useState, useMemo } from 'react'
+import { useRef, useState } from 'react'
 import type { LineItem, Category } from '../types'
 import type { NewLineItemBody } from '../types'
 import { CategorySelect } from './CategorySelect'
 import { PriceInput } from './PriceInput'
+import { MoneyInput } from './MoneyInput'
 import { SourceTag } from './SourceTag'
 import { EditItemModal } from './EditItemModal'
 import { catColor, catIcon, fmt } from '../lib/utils'
+import { grossTotal, lineTotal } from '../lib/receiptBreakdown'
 import { ChevronRight, Plus, Trash2, Tag } from 'lucide-react'
 import { useSwipeToDelete } from '../hooks/useSwipeToDelete'
 
@@ -24,6 +26,7 @@ interface LineItemsTableProps {
   locked: boolean
   onCategoryChange:  (itemId: number, category: string) => void
   onPriceChange:     (itemId: number, newUnitPrice: number) => void
+  onDiscountChange:  (itemId: number, discount: number) => void
   onNameChange:      (itemId: number, newName: string) => void
   onDeleteItem:      (itemId: number) => void
   onAddItem:         (item: NewLineItemBody) => void
@@ -50,11 +53,12 @@ interface ItemRowProps {
   locked: boolean
   onCategoryChange: (itemId: number, category: string) => void
   onPriceChange:    (itemId: number, newUnitPrice: number) => void
+  onDiscountChange: (itemId: number, discount: number) => void
   onNameChange:     (itemId: number, newName: string) => void
   onDeleteItem:     (itemId: number) => void
 }
 
-function ItemRow({ item, categories, locked, onCategoryChange, onPriceChange, onNameChange, onDeleteItem }: ItemRowProps) {
+function ItemRow({ item, categories, locked, onCategoryChange, onPriceChange, onDiscountChange, onNameChange, onDeleteItem }: ItemRowProps) {
   const { touchHandlers, rowStyle, isPastThreshold, offset } = useSwipeToDelete({
     onDelete: () => onDeleteItem(item.id),
     disabled: locked,
@@ -63,8 +67,11 @@ function ItemRow({ item, categories, locked, onCategoryChange, onPriceChange, on
   const normalize = (s: string) => s.replace(/\s+/g, '').toLowerCase()
   const showRaw   = item.clean_name && item.raw_name &&
     normalize(item.clean_name) !== normalize(item.raw_name)
-  const lineTotal = item.price * item.quantity
+  const gross     = grossTotal(item)
   const discount  = isDiscount(item)
+  // Keeps the discount field open while it is typed in, whatever its value
+  const [editingDiscount, setEditingDiscount] = useState(false)
+  const showDiscount = editingDiscount || !!item.discount
 
   const swiping = offset < -5
   const rowBg = discount ? 'bg-emerald-50' : 'bg-white'
@@ -123,6 +130,15 @@ function ItemRow({ item, categories, locked, onCategoryChange, onPriceChange, on
                 ×{item.quantity} @ {fmt(item.price)}
               </span>
             )}
+            {!locked && !discount && !showDiscount && (
+              <button
+                type="button"
+                onClick={() => setEditingDiscount(true)}
+                className="text-[11px] text-gray-400 hover:text-emerald-600 focus-visible:text-emerald-600 transition-colors"
+              >
+                + Discount
+              </button>
+            )}
           </div>
         </div>
       </td>
@@ -143,11 +159,23 @@ function ItemRow({ item, categories, locked, onCategoryChange, onPriceChange, on
       <td className={['px-0 py-0 align-middle text-right relative', cellSwipeClass].join(' ')}>
         <div className={['px-4 py-3', contentBgClass].join(' ')} style={rowStyle}>
           <PriceInput
-            lineTotal={lineTotal}
+            lineTotal={gross}
             locked={locked}
             negative={discount}
             onChange={newLineTotal => onPriceChange(item.id, newLineTotal / item.quantity)}
           />
+          {showDiscount && (
+            <div className="mt-1.5" onFocus={() => setEditingDiscount(true)} onBlur={() => setEditingDiscount(false)}>
+              <MoneyInput
+                label={`Discount on ${item.clean_name || item.raw_name}`}
+                value={item.discount ?? 0}
+                onChange={v => onDiscountChange(item.id, v)}
+                autoFocus={editingDiscount}
+                negative
+              />
+              <p className="text-xs font-mono text-gray-500 mt-1 tabular-nums">= {fmt(lineTotal(item))}</p>
+            </div>
+          )}
         </div>
         {/* Trash icon pinned to right side of the red zone */}
         {swiping && (
@@ -280,7 +308,6 @@ function MobileItemCard({ item, categories, locked, onTap, onDeleteItem }: Mobil
     disabled: locked,
   })
   const discount = isDiscount(item)
-  const lineTotal = item.price * item.quantity
   const icon = catIcon(item.category, categories)
   const color = catColor(item.category, categories)
   const swiping = offset < -5
@@ -337,7 +364,10 @@ function MobileItemCard({ item, categories, locked, onTap, onDeleteItem }: Mobil
             'font-mono font-medium text-sm tabular-nums',
             discount ? 'text-emerald-600' : 'text-gray-900',
           ].join(' ')}>
-            {discount ? '-' : ''}{fmt(Math.abs(lineTotal))}
+            {!!item.discount && (
+              <s className="text-xs font-normal text-gray-400 mr-1.5"><span className="sr-only">was </span>{fmt(grossTotal(item))}</s>
+            )}
+            {discount ? '-' : ''}{fmt(Math.abs(lineTotal(item)))}
           </span>
           <ChevronRight className="w-4 h-4 text-gray-300" />
         </div>
@@ -444,21 +474,17 @@ export function LineItemsTable({
   locked,
   onCategoryChange,
   onPriceChange,
+  onDiscountChange,
   onNameChange,
   onDeleteItem,
   onAddItem,
   onLocalItemChange,
   onDeleteLocal,
 }: LineItemsTableProps) {
-  const subtotal = useMemo(
-    () => items.reduce((s, i) => s + i.price * i.quantity, 0)
-        + localItems.reduce((s, i) => s + i.price, 0),
-    [items, localItems]
-  )
-
   // Modal state for mobile editing
   const [editingItem, setEditingItem] = useState<LineItem | null>(null)
   const [editingLocal, setEditingLocal] = useState<LocalItem | null>(null)
+  const [addingLocal, setAddingLocal] = useState(false)
 
   // Inline-add row state
   const [addName, setAddName]   = useState('')
@@ -467,10 +493,12 @@ export function LineItemsTable({
   const [addingRow, setAddingRow] = useState(false)
   const nameInputRef = useRef<HTMLInputElement>(null)
 
+  const defaultCategory = categories.find(c => c.name === 'Other')?.name ?? categories[0]?.name ?? 'Other'
+
   function openAddRow() {
     setAddName('')
     setAddPrice('')
-    setAddCat(categories.find(c => c.name === 'Other')?.name ?? categories[0]?.name ?? 'Other')
+    setAddCat(defaultCategory)
     setAddingRow(true)
     setTimeout(() => nameInputRef.current?.focus(), 50)
   }
@@ -514,21 +542,16 @@ export function LineItemsTable({
           ))}
         </div>
 
-        {/* Add item + subtotal footer */}
-        <div className="mt-2 space-y-2">
+        <div className="py-3">
           {!locked && (
             <button
-              onClick={openAddRow}
+              onClick={() => setAddingLocal(true)}
               className="flex items-center gap-1.5 text-xs text-[#03a9f4] hover:text-[#0290d1] font-medium transition-colors px-1"
             >
               <Plus className="w-3.5 h-3.5" />
               Add item
             </button>
           )}
-          <div className="flex items-center justify-between px-3 py-3 border-t-2 border-gray-200">
-            <span className="font-semibold text-gray-700">Subtotal</span>
-            <span className="font-mono font-semibold text-gray-900 tabular-nums">{fmt(subtotal)}</span>
-          </div>
         </div>
       </div>
 
@@ -560,6 +583,7 @@ export function LineItemsTable({
                 locked={locked}
                 onCategoryChange={onCategoryChange}
                 onPriceChange={onPriceChange}
+                onDiscountChange={onDiscountChange}
                 onNameChange={onNameChange}
                 onDeleteItem={onDeleteItem}
               />
@@ -631,14 +655,6 @@ export function LineItemsTable({
                 </td>
               </tr>
             )}
-            <tr className="border-t-2 border-gray-200">
-              <td className="px-4 py-3 font-semibold text-gray-700">Subtotal</td>
-              <td />
-              <td className="px-4 py-3 text-right font-mono font-semibold text-gray-900 tabular-nums">
-                {fmt(subtotal)}
-              </td>
-              {!locked && <td />}
-            </tr>
           </tfoot>
         </table>
       </div>
@@ -651,9 +667,21 @@ export function LineItemsTable({
           locked={locked}
           onNameChange={onNameChange}
           onCategoryChange={onCategoryChange}
-          onPriceChange={(id, unitPrice) => onPriceChange(id, unitPrice)}
+          onPriceChange={onPriceChange}
+          onDiscountChange={onDiscountChange}
           onDeleteItem={onDeleteItem}
           onClose={() => setEditingItem(null)}
+        />
+      )}
+      {addingLocal && (
+        <EditItemModal
+          title="Add Item"
+          localItem={{ _tempId: 0, name: '', price: 0, category: defaultCategory }}
+          categories={categories}
+          onLocalItemChange={(_id, { name, price = 0, category = defaultCategory }) => {
+            if (name) onAddItem({ name, price, category })
+          }}
+          onClose={() => setAddingLocal(false)}
         />
       )}
       {editingLocal && (
