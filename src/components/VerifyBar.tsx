@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react'
+import { useState } from 'react'
 import { CheckCircle, AlertTriangle, AlertCircle, Plus, Minus } from 'lucide-react'
 import { cn } from '../lib/utils'
 import { fmt } from '../lib/utils'
@@ -9,9 +9,9 @@ interface VerifyBarProps {
   status: Status
   title: string
   detail: string
-  /** Only shown in fail state — lets the user enter the total manually */
-  onManualTotal?: (value: number) => void
-  manualTotal?: number | null
+  /** Set while the receipt can be edited — lets the user correct the total */
+  onTotalChange?: (value: number) => void
+  total?: number | null
   /** Shown in warn state — adds a line item for the remaining difference */
   onAddDifference?: (amount: number) => void
   /** The difference amount (receipt total minus computed sum) */
@@ -40,29 +40,27 @@ const config: Record<Status, {
   },
 }
 
-export function VerifyBar({ status, title, detail, onManualTotal, manualTotal, onAddDifference, difference }: VerifyBarProps) {
+export function VerifyBar({ status, title, detail, onTotalChange, total, onAddDifference, difference }: VerifyBarProps) {
   const { border, bg, icon } = config[status]
 
-  // Local draft for the manual-total field. We only commit on blur/Enter — never
-  // on each keystroke — otherwise entering the first digit could change the verify
-  // status and unmount this input mid-typing (e.g. "300" committing as "3").
-  const [totalDraft, setTotalDraft] = useState(manualTotal != null ? manualTotal.toFixed(2) : '')
-  useEffect(() => {
-    setTotalDraft(manualTotal != null ? manualTotal.toFixed(2) : '')
-  }, [manualTotal])
+  // Text being typed; null when not focused, so the field then shows the actual
+  // total. Reformatting mid-typing would turn "300" into "3.00" at the first digit.
+  const [draft, setDraft] = useState<string | null>(null)
+  const totalText = total != null ? total.toFixed(2) : ''
 
-  function commitTotal() {
-    const v = parseFloat(totalDraft)
-    if (!isNaN(v) && v > 0) onManualTotal?.(v)
+  function handleTotalInput(text: string) {
+    setDraft(text)
+    const v = Math.round(parseFloat(text.replace(/,/g, '')) * 100) / 100
+    if (v > 0) onTotalChange?.(v)
   }
 
   return (
     <div className={cn(
-      'flex items-center gap-3 rounded-xl px-4 py-3 border-l-4 shadow-sm mb-2',
+      'flex flex-wrap items-center gap-3 rounded-xl px-4 py-3 border-l-4 shadow-sm mb-2',
       border, bg
     )}>
       {icon}
-      <div className="flex-1 min-w-0">
+      <div className="flex-1 min-w-[12rem]">
         <p className="text-sm font-semibold leading-tight">{title}</p>
         <p className="text-xs text-gray-500 font-mono mt-0.5">{detail}</p>
       </div>
@@ -75,26 +73,26 @@ export function VerifyBar({ status, title, detail, onManualTotal, manualTotal, o
           Add {difference > 0 ? '+' : '\u2212'}{fmt(Math.abs(difference))} adjustment
         </button>
       )}
-      {status === 'fail' && onManualTotal && (
-        <div className="flex items-center gap-2 shrink-0">
-          <span className="text-xs text-gray-500 whitespace-nowrap">Enter total:</span>
-          <div className="flex items-center border border-gray-200 rounded-lg overflow-hidden bg-white shadow-sm">
+      {onTotalChange && (
+        <label className="flex items-center gap-2 shrink-0">
+          <span className="text-xs text-gray-500 whitespace-nowrap">
+            {status === 'fail' ? 'Enter total:' : 'Receipt total:'}
+          </span>
+          <span className="flex items-center border border-gray-200 rounded-lg overflow-hidden bg-white shadow-sm focus-within:border-blue-400">
             <span className="px-2 py-1.5 bg-gray-50 border-r border-gray-200 text-sm font-mono text-gray-400">$</span>
             <input
               type="text"
               inputMode="decimal"
-              value={totalDraft}
-              onFocus={e => e.target.select()}
-              onChange={e => setTotalDraft(e.target.value)}
-              onBlur={commitTotal}
-              onKeyDown={e => {
-                if (e.key === 'Enter') { commitTotal(); (e.target as HTMLInputElement).blur() }
-              }}
-              className="w-20 px-2 py-1.5 text-sm font-mono outline-none"
+              value={draft ?? totalText}
+              onFocus={e => { setDraft(totalText); e.target.select() }}
+              onChange={e => handleTotalInput(e.target.value)}
+              onBlur={() => setDraft(null)}
+              onKeyDown={e => { if (e.key === 'Enter') e.currentTarget.blur() }}
+              className="w-20 px-2 py-1.5 text-sm font-mono text-right outline-none"
               placeholder="0.00"
             />
-          </div>
-        </div>
+          </span>
+        </label>
       )}
     </div>
   )

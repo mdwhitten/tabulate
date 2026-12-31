@@ -67,6 +67,11 @@ async def init_db():
                 "ALTER TABLE categories ADD COLUMN is_disabled INTEGER NOT NULL DEFAULT 0"
             )
             logger.info("Migration: added categories.is_disabled")
+        if "exclude_from_totals" not in cat_cols:
+            await db.execute(
+                "ALTER TABLE categories ADD COLUMN exclude_from_totals INTEGER NOT NULL DEFAULT 0"
+            )
+            logger.info("Migration: added categories.exclude_from_totals")
         # Collapse spaces in normalized_key so OCR variants match
         # (e.g. "ground beef" → "groundbeef", "ice cream" → "icecream").
         # Runs on every startup but only touches rows that still contain spaces.
@@ -92,6 +97,7 @@ CREATE TABLE IF NOT EXISTS categories (
     icon        TEXT NOT NULL DEFAULT '🏷️',
     is_builtin  INTEGER NOT NULL DEFAULT 0,        -- 1 = shipped with app
     is_disabled INTEGER NOT NULL DEFAULT 0,        -- 1 = hidden from category picker / AI
+    exclude_from_totals INTEGER NOT NULL DEFAULT 0, -- 1 = "hidden category": usable, but left out of totals & trends
     sort_order  INTEGER NOT NULL DEFAULT 100,
     created_at  TEXT DEFAULT (datetime('now'))
 );

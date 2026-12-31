@@ -1,4 +1,4 @@
-import { test, expect, TRENDS } from './fixtures'
+import { test, expect, TRENDS, CATEGORIES } from './fixtures'
 
 test.describe('Trends Page', () => {
   test('displays stacked bar chart and month breakdown', async ({ page }) => {
@@ -89,5 +89,36 @@ test.describe('Trends Page', () => {
 
     await page.goto('/trends')
     await expect(page.getByText('No trend data yet')).toBeVisible()
+  })
+})
+
+test.describe('Trends — comparison with the average', () => {
+  const row = (page: import('@playwright/test').Page, name: string) =>
+    page.locator('[role="button"][aria-expanded]').filter({ hasText: name })
+
+  test('rows show the difference from the average', async ({ page }) => {
+    await page.goto('/trends')
+    // Feb: Produce 92.30 vs avg 89.28, Other 50.00 vs avg 61.17
+    await expect(row(page, 'Produce')).toContainText('↑ 3%')
+    await expect(row(page, 'Other')).toContainText('↓ 18%')
+  })
+
+  test('opening a row shows previous month, 6-month and lifetime average', async ({ page, isMobile }) => {
+    await page.goto('/trends')
+    await row(page, 'Produce').click()
+
+    const details = page.locator(isMobile ? '.fixed.inset-0.z-50 dl' : 'dl').first()
+    await expect(details).toBeVisible()
+    await expect(details).toContainText('Prev month$88.40')
+    await expect(details).toContainText('6-month avg$89.28')
+    await expect(details).toContainText('Lifetime avg$80.10')
+  })
+
+  test('hidden categories are named below the breakdown', async ({ page }) => {
+    await page.route('**/api/categories', route =>
+      route.fulfill({ json: CATEGORIES.map(c => ({ ...c, exclude_from_totals: c.name === 'Snacks' })) }),
+    )
+    await page.goto('/trends')
+    await expect(page.getByText('Not counted: Snacks')).toBeVisible()
   })
 })

@@ -5,6 +5,8 @@ export interface Category {
   color: string
   is_builtin: boolean
   is_disabled: boolean
+  /** A "hidden category": usable, but left out of totals and trends. */
+  exclude_from_totals: boolean
 }
 
 export interface LineItem {
@@ -34,6 +36,8 @@ export interface Receipt {
   status: ReceiptStatus
   total: number | null
   tax: number | null
+  /** Savings printed on the receipt, not part of `items`. */
+  discounts?: number | null
   total_verified: boolean
   verification_message: string | null
   ocr_raw: string | null
@@ -68,6 +72,8 @@ export interface MonthSummary {
 export interface TrendsResponse {
   months: MonthSummary[]
   categories: string[]
+  /** Average per month, by category, over every month with receipts. */
+  lifetime_avg: Record<string, number>
 }
 
 export interface CategoryItemDetail {

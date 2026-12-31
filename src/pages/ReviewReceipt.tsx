@@ -6,12 +6,14 @@ import { VerifyBar } from '../components/VerifyBar'
 import { LineItemsTable } from '../components/LineItemsTable'
 import type { LocalItem } from '../components/LineItemsTable'
 import { nextTempId } from '../components/LineItemsTable'
+import { ReceiptBreakdown } from '../components/ReceiptBreakdown'
 import { ReceiptPreview } from '../components/ReceiptPreview'
 import { CropModal } from '../components/CropModal'
 import { replaceReceiptImage } from '../api/receipts'
 import { useRecategorize } from '../hooks/useReceipts'
 import { useYnabStatus, useSyncReceiptToYnab } from '../hooks/useYnab'
 import { fmt } from '../lib/utils'
+import { totalsGap } from '../lib/receiptTotals'
 import { reviewReducer, isDirty as computeIsDirty } from './reviewReducer'
 
 // ── YNAB sync status pill ──────────────────────────────────────────────────────
@@ -64,8 +66,10 @@ export function ReviewReceipt({
   const ynabEnabled = ynabStatus?.enabled ?? false
 
   // Quick filter: show only items still auto-categorized by the AI (learned /
-  // manual / just-corrected items are assumed correct and hidden).
-  const [showAiOnly, setShowAiOnly] = useState(false)
+  // manual / just-corrected items are assumed correct and hidden). It is a review
+  // aid, so a saved receipt only offers it while being edited.
+  const [aiOnlyFilter, setAiOnlyFilter] = useState(false)
+  const showAiOnly = aiOnlyFilter && !isLocked
 
   const [state, dispatch] = useReducer(reviewReducer, {
     items:               receipt.items,
@@ -97,6 +101,7 @@ export function ReviewReceipt({
       dispatch({ type: 'RESET', receipt })
       setLocalItems([])
       setIsEditing(false)
+      if (receipt.status === 'verified') setAiOnlyFilter(false)
       setStoreName(receipt.store_name ?? '')
       setReceiptDate(receipt.receipt_date ?? '')
       setCatFailed(false)  // clear banner on receipt change / refetch
@@ -106,8 +111,8 @@ export function ReviewReceipt({
   // ── Dirty tracking ──────────────────────────────────────────────────────
 
   const isDirty = useMemo(
-    () => computeIsDirty(state, localItems, storeName, receiptDate, receipt, isVerified),
-    [isVerified, state, localItems, storeName, receiptDate, receipt],
+    () => computeIsDirty(state, localItems, storeName, receiptDate, receipt),
+    [state, localItems, storeName, receiptDate, receipt],
   )
 
   // AI-only item filter (item 4). Learned/manual/local items are hidden when on.
@@ -116,7 +121,7 @@ export function ReviewReceipt({
   const visibleLocalItems = showAiOnly ? [] : localItems
   // Once nothing is auto-categorized (all reviewed), drop back to the full list.
   useEffect(() => {
-    if (aiCount === 0 && showAiOnly) setShowAiOnly(false)
+    if (aiCount === 0 && showAiOnly) setAiOnlyFilter(false)
   }, [aiCount, showAiOnly])
 
   // Warn on browser refresh / close when there are unsaved edits
@@ -181,10 +186,12 @@ export function ReviewReceipt({
   )
 
   const tax   = receipt.tax ?? 0
+  const discounts = receipt.discounts ?? 0
   const total = state.manualTotal ?? receipt.total
+  const gap   = total != null ? totalsGap({ subtotal, tax, discounts, total }) : null
 
   const { verifyStatus, verifyTitle, verifyDetail } = useMemo(() => {
-    if (receipt.total_verified && Object.keys(state.priceCorrections).length === 0
+    if (receipt.total_verified && total === receipt.total && Object.keys(state.priceCorrections).length === 0
         && state.deletedItemIds.size === 0 && localItems.length === 0) {
       return {
         verifyStatus: 'balanced' as const,
@@ -192,18 +199,19 @@ export function ReviewReceipt({
         verifyDetail: receipt.verification_message ?? `Total: ${fmt(receipt.total ?? 0)}`,
       }
     }
-    if (total != null && Math.abs(subtotal + tax - total) < 0.02) {
+    const sum = `Items ${fmt(subtotal)} + tax ${fmt(tax)}`
+    if (total != null && gap === 0) {
       return {
         verifyStatus: 'balanced' as const,
         verifyTitle:  'Total Balanced',
-        verifyDetail: `Items ${fmt(subtotal)} + tax ${fmt(tax)} = ${fmt(total)}`,
+        verifyDetail: `${sum} = ${fmt(total)}`,
       }
     }
     if (total != null) {
       return {
         verifyStatus: 'warn' as const,
         verifyTitle:  'Total Mismatch',
-        verifyDetail: `Items ${fmt(subtotal)} + tax ${fmt(tax)} = ${fmt(subtotal + tax)}  (receipt: ${fmt(total)})`,
+        verifyDetail: `${sum}${discounts ? ` − savings ${fmt(discounts)}` : ''} = ${fmt(subtotal + tax - discounts)}  (receipt: ${fmt(total)})`,
       }
     }
     return {
@@ -211,7 +219,7 @@ export function ReviewReceipt({
       verifyTitle:  'Total Not Found',
       verifyDetail: receipt.verification_message ?? 'Could not read receipt total.',
     }
-  }, [subtotal, tax, total, state.priceCorrections, state.deletedItemIds, localItems, receipt])
+  }, [subtotal, tax, discounts, total, gap, state.priceCorrections, state.deletedItemIds, localItems, receipt])
 
   // ── Handlers ─────────────────────────────────────────────────────────────
 
@@ -312,13 +320,10 @@ export function ReviewReceipt({
         status={verifyStatus}
         title={verifyTitle}
         detail={verifyDetail}
-        onManualTotal={verifyStatus === 'fail'
-          ? t => dispatch({ type: 'SET_MANUAL_TOTAL', total: t })
-          : undefined
-        }
-        manualTotal={state.manualTotal}
-        difference={total != null ? total - subtotal - tax : undefined}
-        onAddDifference={!isVerified && verifyStatus === 'warn'
+        onTotalChange={isLocked ? undefined : t => dispatch({ type: 'SET_MANUAL_TOTAL', total: t })}
+        total={total}
+        difference={gap ?? undefined}
+        onAddDifference={!isLocked && verifyStatus === 'warn'
           ? (diff) => {
               const rounded = Math.round(diff * 100) / 100
               if (Math.abs(rounded) >= 0.01) {
@@ -441,12 +446,12 @@ export function ReviewReceipt({
             </div>
           )}
 
-          {/* Item filter toolbar — only when there's something auto-categorized to review */}
-          {(aiCount > 0 || showAiOnly) && (
+          {/* Item filter toolbar — only while editable, with something auto-categorized to review */}
+          {!isLocked && (aiCount > 0 || showAiOnly) && (
             <div className="flex items-center gap-2 px-3 sm:px-5 py-2 border-b border-gray-100 bg-white">
               <button
                 type="button"
-                onClick={() => setShowAiOnly(v => !v)}
+                onClick={() => setAiOnlyFilter(v => !v)}
                 className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg text-xs font-medium border transition-colors ${
                   showAiOnly
                     ? 'bg-[#03a9f4]/10 text-[#0284c7] border-[#03a9f4]/40'
@@ -462,9 +467,11 @@ export function ReviewReceipt({
             </div>
           )}
 
-          {/* Items table */}
+          {/* Items: by category once saved, as an editable table otherwise */}
           <div className="flex-1 overflow-auto">
-            {showAiOnly && visibleItems.length === 0 ? (
+            {isLocked ? (
+              <ReceiptBreakdown key={receipt.id} items={state.items} tax={tax} discounts={discounts} total={total} categories={categories} />
+            ) : showAiOnly && visibleItems.length === 0 ? (
               <div className="py-12 text-center text-sm text-gray-400">
                 Nothing left to review — all items are categorized.
               </div>
@@ -473,8 +480,7 @@ export function ReviewReceipt({
               items={visibleItems}
               localItems={visibleLocalItems}
               categories={categories}
-              locked={isVerified}
-              allowCategoryEdit={isEditing}
+              locked={isLocked}
               onCategoryChange={handleCategoryChange}
               onPriceChange={handlePriceChange}
               onNameChange={handleNameChange}

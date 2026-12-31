@@ -380,3 +380,126 @@ class TestDashboardSummary:
         assert "receipt_count" in body
         assert "items_learned" in body
         assert "avg_trip" in body
+
+
+# ── Excluded ("hidden") categories ──────────────────────────────────────────
+
+async def add_category(db, name="Software", excluded=1):
+    await db.execute(
+        "INSERT INTO categories (name, exclude_from_totals) VALUES (?, ?)", (name, excluded),
+    )
+    await db.commit()
+
+
+async def get(app, path, **params):
+    async with AsyncClient(
+        transport=ASGITransport(app=app), base_url="http://test"
+    ) as client:
+        resp = await client.get(f"/api/trends{path}", params=params)
+    assert resp.status_code == 200
+    return resp.json()
+
+
+class TestExcludedCategories:
+
+    @pytest.mark.asyncio
+    async def test_monthly_leaves_them_out(self, db, app):
+        await add_category(db)
+        rid = await insert_receipt(db, receipt_date=RECENT_DATE)
+        await insert_item(db, rid, price=10.00, category="Produce")
+        await insert_item(db, rid, price=60.00, category="Software")
+
+        body = await get(app, "/monthly")
+        assert body["months"][-1]["total"] == 10.00
+        assert "Software" not in body["months"][-1]["by_category"]
+        assert "Software" not in body["categories"]
+        assert "Software" not in body["lifetime_avg"]
+
+    @pytest.mark.asyncio
+    async def test_month_with_only_excluded_spending_is_kept_at_zero(self, db, app):
+        await add_category(db)
+        rid = await insert_receipt(db, receipt_date=RECENT_DATE)
+        await insert_item(db, rid, price=60.00, category="Software")
+
+        months = (await get(app, "/monthly"))["months"]
+        assert [m["total"] for m in months] == [0.0]
+
+    @pytest.mark.asyncio
+    async def test_single_month_leaves_them_out(self, db, app):
+        await add_category(db)
+        rid = await insert_receipt(db, receipt_date="2026-02-15")
+        await insert_item(db, rid, price=10.00, category="Produce")
+        await insert_item(db, rid, price=60.00, category="Software")
+
+        body = await get(app, "/monthly/2026/2")
+        assert [r["category"] for r in body["breakdown"]] == ["Produce"]
+
+    @pytest.mark.asyncio
+    async def test_summary_and_stores_keep_the_remaining_share_of_a_receipt(self, db, app):
+        """$40 of $100 in items is excluded, so is 40% of the $110 total (incl. tax)."""
+        await add_category(db)
+        rid = await insert_receipt(db, receipt_date=RECENT_DATE, total=110.00)
+        await insert_item(db, rid, price=30.00, quantity=2, category="Produce")
+        await insert_item(db, rid, price=40.00, category="Software")
+
+        summary = await get(app, "/summary")
+        assert summary["month_total"] == 66.00
+        assert summary["avg_trip"] == 66.00
+        assert (await get(app, "/stores"))[0]["total_spent"] == 66.00
+
+    @pytest.mark.asyncio
+    async def test_fully_excluded_receipt_is_not_a_trip(self, db, app):
+        await add_category(db)
+        groceries = await insert_receipt(db, receipt_date=RECENT_DATE, total=50.00)
+        await insert_item(db, groceries, price=50.00, category="Produce")
+        software = await insert_receipt(db, receipt_date=RECENT_DATE, total=65.00)
+        await insert_item(db, software, price=60.00, category="Software")
+
+        summary = await get(app, "/summary")
+        assert summary["month_total"] == 50.00
+        assert summary["avg_trip"] == 50.00
+        assert summary["receipt_count"] == 2
+        assert (await get(app, "/stores"))[0]["receipt_count"] == 1
+
+    @pytest.mark.asyncio
+    async def test_not_excluded_uses_the_exact_receipt_total(self, db, app):
+        await add_category(db, excluded=0)
+        rid = await insert_receipt(db, receipt_date=RECENT_DATE, total=70.01)
+        await insert_item(db, rid, price=10.00, category="Produce")
+        await insert_item(db, rid, price=3.00, category=None)
+        await insert_item(db, rid, price=60.00, category="Software")
+
+        assert (await get(app, "/summary"))["month_total"] == 70.01
+
+
+class TestAverages:
+
+    @pytest.mark.asyncio
+    async def test_lifetime_avg_covers_all_months_with_receipts(self, db, app):
+        for d, cat, price in [("2020-01-10", "Produce", 30), ("2020-02-10", "Produce", 60),
+                              (RECENT_DATE, "Snacks", 9)]:
+            rid = await insert_receipt(db, receipt_date=d)
+            await insert_item(db, rid, price=price, category=cat)
+
+        avg = (await get(app, "/monthly"))["lifetime_avg"]
+        assert avg["Produce"] == 30.00
+        assert avg["Snacks"] == 3.00
+        assert avg["Frozen"] == 0.0
+
+    @pytest.mark.asyncio
+    async def test_window_is_whole_calendar_months(self, db, app):
+        """6 months = this one and the 5 before, each complete."""
+        starts = [RECENT]
+        while len(starts) < 7:
+            starts.append((starts[-1] - timedelta(days=1)).replace(day=1))
+        for first in starts:
+            last = (first + timedelta(days=31)).replace(day=1) - timedelta(days=1)
+            for day in (first, last):
+                rid = await insert_receipt(db, receipt_date=day.isoformat())
+                await insert_item(db, rid, price=5.00, category="Produce")
+
+        months = (await get(app, "/monthly", months=6))["months"]
+        assert [(m["year"], m["month"]) for m in months] == [
+            (d.year, d.month) for d in reversed(starts[:6])
+        ]
+        assert all(m["total"] == 10.00 for m in months)

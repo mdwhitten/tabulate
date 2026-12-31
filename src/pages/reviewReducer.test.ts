@@ -195,97 +195,66 @@ describe('reviewReducer', () => {
 describe('isDirty', () => {
   const receipt = makeReceipt()
 
-  describe('pending receipt', () => {
+  describe('edits', () => {
     it('is not dirty in initial state', () => {
       const state = makeState(receipt)
-      expect(isDirty(state, [], 'Costco', '2026-02-20', receipt, false)).toBe(false)
+      expect(isDirty(state, [], 'Costco', '2026-02-20', receipt)).toBe(false)
     })
 
     it('is dirty when a category is corrected', () => {
       let state = makeState(receipt)
       state = reviewReducer(state, { type: 'SET_CATEGORY', itemId: 1, category: 'Snacks' })
-      expect(isDirty(state, [], 'Costco', '2026-02-20', receipt, false)).toBe(true)
+      expect(isDirty(state, [], 'Costco', '2026-02-20', receipt)).toBe(true)
     })
 
     it('is dirty when a price is corrected', () => {
       let state = makeState(receipt)
       state = reviewReducer(state, { type: 'SET_PRICE', itemId: 1, unitPrice: 5.99 })
-      expect(isDirty(state, [], 'Costco', '2026-02-20', receipt, false)).toBe(true)
+      expect(isDirty(state, [], 'Costco', '2026-02-20', receipt)).toBe(true)
     })
 
     it('is dirty when a name is corrected', () => {
       let state = makeState(receipt)
       state = reviewReducer(state, { type: 'SET_NAME', itemId: 1, name: 'Whole Milk' })
-      expect(isDirty(state, [], 'Costco', '2026-02-20', receipt, false)).toBe(true)
+      expect(isDirty(state, [], 'Costco', '2026-02-20', receipt)).toBe(true)
     })
 
     it('is dirty when an item is deleted', () => {
       let state = makeState(receipt)
       state = reviewReducer(state, { type: 'DELETE_ITEM', itemId: 1 })
-      expect(isDirty(state, [], 'Costco', '2026-02-20', receipt, false)).toBe(true)
+      expect(isDirty(state, [], 'Costco', '2026-02-20', receipt)).toBe(true)
     })
 
     it('is dirty when local items are added', () => {
       const state = makeState(receipt)
       const localItems = [{ _tempId: 1, name: 'New Item', price: 1.99, category: 'Other' }]
-      expect(isDirty(state, localItems, 'Costco', '2026-02-20', receipt, false)).toBe(true)
+      expect(isDirty(state, localItems, 'Costco', '2026-02-20', receipt)).toBe(true)
+    })
+
+    it('is dirty when the receipt total is changed, and not once it is changed back', () => {
+      let state = makeState(receipt)
+      state = reviewReducer(state, { type: 'SET_MANUAL_TOTAL', total: 60 })
+      expect(isDirty(state, [], 'Costco', '2026-02-20', receipt)).toBe(true)
+      state = reviewReducer(state, { type: 'SET_MANUAL_TOTAL', total: 50 })
+      expect(isDirty(state, [], 'Costco', '2026-02-20', receipt)).toBe(false)
+    })
+
+    it('treats an approved receipt the same way', () => {
+      const approved = makeReceipt({ status: 'verified' })
+      let state = makeState(approved)
+      expect(isDirty(state, [], 'Costco', '2026-02-20', approved)).toBe(false)
+      state = reviewReducer(state, { type: 'SET_PRICE', itemId: 1, unitPrice: 5.99 })
+      expect(isDirty(state, [], 'Costco', '2026-02-20', approved)).toBe(true)
     })
 
     it('is dirty when store name changes', () => {
       const state = makeState(receipt)
-      expect(isDirty(state, [], 'H-E-B', '2026-02-20', receipt, false)).toBe(true)
+      expect(isDirty(state, [], 'H-E-B', '2026-02-20', receipt)).toBe(true)
     })
 
     it('is dirty when receipt date changes', () => {
       const state = makeState(receipt)
-      expect(isDirty(state, [], 'Costco', '2026-02-25', receipt, false)).toBe(true)
-    })
-  })
-
-  describe('verified receipt', () => {
-    it('is not dirty in initial state', () => {
-      const state = makeState(receipt)
-      expect(isDirty(state, [], 'Costco', '2026-02-20', receipt, true)).toBe(false)
-    })
-
-    it('is dirty when a category is corrected', () => {
-      let state = makeState(receipt)
-      state = reviewReducer(state, { type: 'SET_CATEGORY', itemId: 1, category: 'Snacks' })
-      expect(isDirty(state, [], 'Costco', '2026-02-20', receipt, true)).toBe(true)
-    })
-
-    it('is dirty when store name changes', () => {
-      const state = makeState(receipt)
-      expect(isDirty(state, [], 'H-E-B', '2026-02-20', receipt, true)).toBe(true)
-    })
-
-    it('is dirty when receipt date changes', () => {
-      const state = makeState(receipt)
-      expect(isDirty(state, [], 'Costco', '2026-02-25', receipt, true)).toBe(true)
-    })
-
-    it('ignores price corrections for verified receipts', () => {
-      let state = makeState(receipt)
-      state = reviewReducer(state, { type: 'SET_PRICE', itemId: 1, unitPrice: 99.99 })
-      expect(isDirty(state, [], 'Costco', '2026-02-20', receipt, true)).toBe(false)
-    })
-
-    it('ignores name corrections for verified receipts', () => {
-      let state = makeState(receipt)
-      state = reviewReducer(state, { type: 'SET_NAME', itemId: 1, name: 'Whole Milk' })
-      expect(isDirty(state, [], 'Costco', '2026-02-20', receipt, true)).toBe(false)
-    })
-
-    it('ignores deleted items for verified receipts', () => {
-      let state = makeState(receipt)
-      state = reviewReducer(state, { type: 'DELETE_ITEM', itemId: 1 })
-      expect(isDirty(state, [], 'Costco', '2026-02-20', receipt, true)).toBe(false)
-    })
-
-    it('ignores local items for verified receipts', () => {
-      const state = makeState(receipt)
-      const localItems = [{ _tempId: 1, name: 'New Item', price: 1.99, category: 'Other' }]
-      expect(isDirty(state, localItems, 'Costco', '2026-02-20', receipt, true)).toBe(false)
+      expect(isDirty(state, [], 'Costco', '2026-02-25', receipt)).toBe(true)
     })
   })
 
@@ -293,13 +262,13 @@ describe('isDirty', () => {
     it('treats null store_name as empty string', () => {
       const r = makeReceipt({ store_name: null })
       const state = makeState(r)
-      expect(isDirty(state, [], '', '2026-02-20', r, false)).toBe(false)
+      expect(isDirty(state, [], '', '2026-02-20', r)).toBe(false)
     })
 
     it('treats null receipt_date as empty string', () => {
       const r = makeReceipt({ receipt_date: null })
       const state = makeState(r)
-      expect(isDirty(state, [], 'Costco', '', r, false)).toBe(false)
+      expect(isDirty(state, [], 'Costco', '', r)).toBe(false)
     })
   })
 })

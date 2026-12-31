@@ -366,3 +366,24 @@ class TestDeleteCategory:
 
         async with db.execute("SELECT id FROM categories WHERE id = ?", (cid,)) as cur:
             assert await cur.fetchone() is None
+
+
+class TestExcludeFromTotals:
+
+    @pytest.mark.asyncio
+    async def test_builtin_can_be_excluded_and_stays_enabled(self, db, app):
+        cid = await get_builtin_id(db, "Household")
+        async with AsyncClient(
+            transport=ASGITransport(app=app), base_url="http://test"
+        ) as client:
+            resp = await client.patch(f"/api/categories/{cid}", json={"exclude_from_totals": True})
+            assert resp.status_code == 200
+            assert resp.json()["exclude_from_totals"] is True
+            assert resp.json()["is_disabled"] is False
+
+            # Other updates leave it alone
+            resp = await client.patch(f"/api/categories/{cid}", json={"is_disabled": True})
+            assert resp.json()["exclude_from_totals"] is True
+
+            resp = await client.patch(f"/api/categories/{cid}", json={"exclude_from_totals": False})
+            assert resp.json()["exclude_from_totals"] is False

@@ -10,6 +10,7 @@ import {
   useSaveYnabConfig,
 } from '../hooks/useYnab'
 import { SearchableSelect } from '../components/SearchableSelect'
+import { HiddenCategoriesCard } from '../components/HiddenCategoriesCard'
 import type { SelectOption, SelectOptionGroup } from '../components/SearchableSelect'
 
 // ── Main ──────────────────────────────────────────────────────────────────────
@@ -91,6 +92,8 @@ export function Settings() {
 
   return (
     <div className="max-w-3xl space-y-6">
+      <HiddenCategoriesCard />
+
       <div className="bg-white rounded-2xl border border-gray-100 shadow-[0_1px_3px_rgba(0,0,0,0.06),0_1px_2px_rgba(0,0,0,0.04)] overflow-hidden">
 
         {/* Header */}

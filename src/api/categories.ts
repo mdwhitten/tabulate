@@ -12,6 +12,7 @@ export interface CategoryUpdate {
   color?: string
   icon?: string
   is_disabled?: boolean
+  exclude_from_totals?: boolean
 }
 
 export async function listCategories(): Promise<Category[]> {

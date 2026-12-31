@@ -14,6 +14,7 @@ DELETE /api/receipts/{id}     — remove a receipt
 import asyncio
 import json
 import logging
+import math
 import os
 import uuid
 import shutil
@@ -839,6 +840,24 @@ class SaveReceiptBody(BaseModel):
     approve: bool = False                 # True → set status='verified'; False → keep current status
 
 
+async def _totals_match(db: aiosqlite.Connection, receipt_id: int) -> bool:
+    """
+    Whether items + tax (− discounts) add up to the receipt's total, within 2 cents.
+    Discounts may also have been entered as an item, so both ways count.
+    """
+    async with db.execute(
+        """SELECT r.total, COALESCE(r.tax, 0) AS tax, COALESCE(r.discounts, 0) AS discounts,
+                  (SELECT COALESCE(SUM(price * quantity), 0) FROM line_items WHERE receipt_id = r.id) AS items
+           FROM receipts r WHERE r.id = ?""",
+        (receipt_id,),
+    ) as cur:
+        r = await cur.fetchone()
+    if r["total"] is None:
+        return False
+    computed = r["items"] + r["tax"]
+    return any(round(abs(c - r["total"]), 2) <= 0.02 for c in (computed, computed - r["discounts"]))
+
+
 @router.post("/{receipt_id}/save")
 async def save_receipt(
     receipt_id: int,
@@ -869,11 +888,18 @@ async def save_receipt(
     if body.manual_total is not None and body.manual_total < 0:
         raise HTTPException(status_code=422, detail="Manual total cannot be negative.")
 
-    async with db.execute("SELECT id, receipt_date, status FROM receipts WHERE id = ?", (receipt_id,)) as cur:
+    async with db.execute("SELECT id, receipt_date, status, total FROM receipts WHERE id = ?", (receipt_id,)) as cur:
         row = await cur.fetchone()
         if not row:
             raise HTTPException(status_code=404, detail="Receipt not found")
     _ensure_processed(row["status"])
+
+    # Changing amounts on an approved receipt can break (or fix) its balance
+    was_verified = row["status"] == "verified"
+    recheck_total = was_verified and bool(
+        body.price_corrections or body.new_items or body.deleted_item_ids
+        or (body.manual_total is not None and round(body.manual_total, 2) != row["total"])
+    )
 
     # On approve, ensure a date exists (either from body or already in DB)
     if body.approve:
@@ -931,8 +957,10 @@ async def save_receipt(
 
     for item_id_str, new_price in body.price_corrections.items():
         try:
-            price_val = round(float(new_price), 2)
-            if price_val > 0:
+            # Unit price: keep more than cents, so that a corrected line total
+            # survives the division by the quantity (3 for $10.00)
+            price_val = round(float(new_price), 6)
+            if math.isfinite(price_val):   # negative = discount or refund
                 await db.execute(
                     "UPDATE line_items SET price = ? WHERE id = ? AND receipt_id = ?",
                     (price_val, int(item_id_str), receipt_id),
@@ -948,11 +976,11 @@ async def save_receipt(
             """UPDATE receipts
                SET status = COALESCE(?, status),
                    total = ?,
-                   total_verified = 1,
+                   total_verified = CASE WHEN ? THEN total_verified ELSE 1 END,
                    receipt_date = COALESCE(?, receipt_date),
                    store_name = COALESCE(?, store_name)
                WHERE id = ?""",
-            (new_status, round(body.manual_total, 2), body.receipt_date, body.store_name, receipt_id),
+            (new_status, round(body.manual_total, 2), was_verified, body.receipt_date, body.store_name, receipt_id),
         )
     else:
         await db.execute(
@@ -962,6 +990,11 @@ async def save_receipt(
                    store_name = COALESCE(?, store_name)
                WHERE id = ?""",
             (new_status, body.receipt_date, body.store_name, receipt_id),
+        )
+    if recheck_total:
+        await db.execute(
+            "UPDATE receipts SET total_verified = ? WHERE id = ?",
+            (int(await _totals_match(db, receipt_id)), receipt_id),
         )
     await db.commit()
 

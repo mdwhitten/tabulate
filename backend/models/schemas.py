@@ -130,6 +130,7 @@ class MonthSummary(BaseModel):
 class TrendsResponse(BaseModel):
     months: List[MonthSummary]
     categories: List[str]
+    lifetime_avg: dict[str, float] = Field(default_factory=dict)  # category -> average per month, all time
 
 class CategoryItemDetail(BaseModel):
     clean_name: str

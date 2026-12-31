@@ -5,6 +5,26 @@ All notable changes to Tabulate will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [2.6.0] - 2026-12-30
+
+### Added
+- **Hidden categories.** Settings has a new list of categories to leave out of monthly totals, averages and trends, so a one-off non-grocery purchase no longer inflates the month. Items in a hidden category still appear on their receipts, are still categorized automatically and still sync to YNAB. A receipt with some hidden items counts for the share of its total (including tax) that the other items make up; a receipt with only hidden items isn't counted as a trip.
+- **Category breakdown on saved receipts.** An approved receipt now shows its items grouped by category: a bar with each category's share, a row per category with its total that opens to show its items, and the tax and total below. Press Edit for the full item list.
+- **Correct amounts on an approved receipt.** Edit now unlocks everything on an approved receipt: item prices, names, adding and removing items, and the receipt total. Saving updates the dashboard and trends, and the YNAB transaction when sync is on.
+- The receipt total can be corrected whenever a receipt is editable, not only when it couldn't be read.
+- **More detail per category in Trends.** Opening a category now also shows the previous month's spend, the 6-month average and the lifetime average above its items. Categories with nothing spent that month can be opened too.
+
+### Changed
+- **Trends compares with the average instead of the previous month.** The "Avg" and "vs prev" columns are replaced by a single "vs avg" percentage.
+- The "Auto-categorized only" filter on an approved receipt is now only shown while editing it.
+- Averages in Trends now count months in which nothing was bought in a category as $0. Previously those months were skipped, which overstated the average of occasional purchases.
+
+### Fixed
+- On a phone, changing the price of an item with a quantity above 1 saved it divided by the quantity.
+- A corrected line total could be a cent off for quantities that don't divide evenly, and price changes to discount lines were not saved.
+- "Total Balanced" stayed on an approved receipt after a change that made it no longer add up. Savings read from the receipt now count in that check while editing.
+- "Last 6 months" in Trends covered parts of seven calendar months, the oldest one incomplete. It is now the current month and the five before it.
+
 ## [2.5.1] - 2026-12-21
 
 ### Fixed
